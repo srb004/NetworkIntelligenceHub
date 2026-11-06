@@ -1,0 +1,18 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.*)",
+      "Read(./**/.env)",
+      "Edit(./qih_telecom_synthetic_v1/**)",
+      "Write(./qih_telecom_synthetic_v1/**)",
+      "Bash(git push:*)",
+      "Bash(git add qih_telecom_synthetic_v1*)",
+      "Bash(rm -rf:*)"
+    ],
+    "ask": [
+      "Bash(git commit:*)",
+      "Bash(databricks:*)"
+    ]
+  }
+}

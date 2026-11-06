@@ -1,0 +1,30 @@
+# Pre-commit hooks for the Network Intelligence Hub.
+# Install with: uv run pre-commit install   (run from backend/, where pre-commit is a dep)
+repos:
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.4
+    hooks:
+      - id: ruff
+        args: [--fix]
+        files: ^backend/
+      - id: ruff-format
+        files: ^backend/
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: end-of-file-fixer
+      - id: trailing-whitespace
+      - id: check-added-large-files
+        args: [--maxkb=2048]
+
+  - repo: local
+    hooks:
+      - id: no-reference-pack
+        name: Block committing the read-only reference pack
+        description: >
+          qih_telecom_synthetic_v1/ is the manager's read-only reference pack
+          (CLAUDE.md hard rule #1) and must never be committed.
+        entry: Reference pack qih_telecom_synthetic_v1/ must never be committed.
+        language: fail
+        files: ^qih_telecom_synthetic_v1/
