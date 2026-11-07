@@ -1,0 +1,39 @@
+# Databricks Asset Bundle for the Network Intelligence Hub data foundation
+# (M2-A: schemas/volumes -> bronze -> reference -> eval). Silver/gold land in
+# M2-B as additional resources in this same bundle.
+#
+# Deploy/run with the CD_Cluster CLI profile (OAuth; already logged in).
+# See databricks/README.md for the full validate/deploy/run workflow.
+bundle:
+  name: nih_data
+
+variables:
+  catalog:
+    description: >-
+      Unity Catalog catalog that hosts the nih_* schemas. This catalog is
+      shared with other LatentView POCs -- every notebook in this bundle
+      creates and touches ONLY nih_bronze, nih_reference, nih_silver,
+      nih_gold, nih_eval inside it, never any other schema.
+    default: dbx_migration_poc
+  warehouse_id:
+    description: >-
+      Serverless SQL warehouse used for ad-hoc validation queries today, and
+      by agents / Power BI from M3 onward.
+    default: 0419731c9b641b8d
+  job_cluster_id:
+    description: >-
+      Existing interactive cluster ("Primary Compute") the data-foundation
+      job attaches to. Confirmed Unity-Catalog-capable
+      (data_security_mode: USER_ISOLATION) before this bundle was written.
+    default: 1201-091010-7wm6610z
+
+include:
+  - resources/*.yml
+
+targets:
+  dev:
+    mode: development
+    default: true
+    workspace:
+      host: https://adb-3666479212731434.14.azuredatabricks.net
+      profile: CD_Cluster

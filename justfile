@@ -40,3 +40,13 @@ run-api:
 # Start the Next.js dev server.
 run-web:
     cd frontend && npm run dev
+
+# Copy the read-only reference pack's raw files into the Databricks volumes
+# staged by databricks/notebooks/00_setup_schemas_volumes.py. Never modifies
+# qih_telecom_synthetic_v1/ -- copy only. See scripts/upload_raw.md.
+upload-raw catalog="dbx_migration_poc":
+    databricks fs cp -r qih_telecom_synthetic_v1/bronze dbfs:/Volumes/{{catalog}}/nih_bronze/raw_files/bronze --overwrite -p CD_Cluster
+    databricks fs cp -r qih_telecom_synthetic_v1/reference dbfs:/Volumes/{{catalog}}/nih_bronze/raw_files/reference --overwrite -p CD_Cluster
+    databricks fs cp -r qih_telecom_synthetic_v1/knowledge_vault dbfs:/Volumes/{{catalog}}/nih_reference/kb_docs --overwrite -p CD_Cluster
+    databricks fs cp qih_telecom_synthetic_v1/knowledge_vault/_doc_index.csv dbfs:/Volumes/{{catalog}}/nih_reference/kb_docs/doc_index.csv --overwrite -p CD_Cluster
+    databricks fs cp -r qih_telecom_synthetic_v1/eval dbfs:/Volumes/{{catalog}}/nih_eval/answer_key --overwrite -p CD_Cluster

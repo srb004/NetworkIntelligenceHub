@@ -1,0 +1,50 @@
+# Job resource for the nih_data_foundation bundle. Four sequential notebook
+# tasks: 00 (schemas/volumes) -> 01 (bronze) -> 02 (reference) -> 03 (eval).
+# The catalog name is a job parameter, never hard-coded in a notebook.
+resources:
+  jobs:
+    nih_data_foundation:
+      name: nih_data_foundation
+      description: >-
+        Network Intelligence Hub data foundation (M2-A): creates the nih_*
+        schemas and volumes, loads the 18 bronze CSVs, the reference tables
+        (+ knowledge-vault doc index), and the eval answer key into an
+        isolated schema. See databricks/README.md.
+      parameters:
+        - name: catalog
+          default: ${var.catalog}
+
+      tasks:
+        - task_key: "00_setup_schemas_volumes"
+          existing_cluster_id: ${var.job_cluster_id}
+          notebook_task:
+            notebook_path: ../notebooks/00_setup_schemas_volumes.py
+            base_parameters:
+              catalog: "{{job.parameters.catalog}}"
+
+        - task_key: "01_bronze_load"
+          depends_on:
+            - task_key: "00_setup_schemas_volumes"
+          existing_cluster_id: ${var.job_cluster_id}
+          notebook_task:
+            notebook_path: ../notebooks/01_bronze_load.py
+            base_parameters:
+              catalog: "{{job.parameters.catalog}}"
+
+        - task_key: "02_reference_load"
+          depends_on:
+            - task_key: "01_bronze_load"
+          existing_cluster_id: ${var.job_cluster_id}
+          notebook_task:
+            notebook_path: ../notebooks/02_reference_load.py
+            base_parameters:
+              catalog: "{{job.parameters.catalog}}"
+
+        - task_key: "03_eval_load"
+          depends_on:
+            - task_key: "02_reference_load"
+          existing_cluster_id: ${var.job_cluster_id}
+          notebook_task:
+            notebook_path: ../notebooks/03_eval_load.py
+            base_parameters:
+              catalog: "{{job.parameters.catalog}}"
