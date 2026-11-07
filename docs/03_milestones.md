@@ -6,8 +6,8 @@ Claude Code updates the Status column when a milestone completes.
 | # | Milestone | PACE | Status |
 |---|---|---|---|
 | M0 | Context pack: CLAUDE.md, skills, docs, .gitignore | Plan | ✅ Done |
-| M1 | Repo foundation: structure, tooling, config, git init | Construct (setup) | ⏳ Next |
-| M2 | Databricks data foundation: bronze → silver → gold + data-quality report | Analyze | ☐ |
+| M1 | Repo foundation: structure, tooling, config, git init | Construct (setup) | ✅ Done |
+| M2 | Databricks data foundation: bronze → silver → gold + data-quality report | Analyze | ⏳ Next |
 | M3 | Data access layer + as_of-safe agent tools (Databricks + DuckDB fallback) | Construct | ☐ |
 | M4 | Knowledge vault RAG | Construct | ☐ |
 | M5 | LangGraph multi-agent RCA + eval harness (RS-01..RS-07) | Construct | ☐ |

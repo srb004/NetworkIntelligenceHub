@@ -8,7 +8,7 @@ qih_telecom_synthetic_v1/
 !.env.example
 
 # ---- Data extracts / local DBs ----
-data/
+/data/
 *.duckdb
 *.parquet
 *.csv

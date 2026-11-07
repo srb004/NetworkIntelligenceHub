@@ -5,6 +5,11 @@
 #   python -m pip install --user rust-just
 # then run recipes as `just <recipe>` from the repo root.
 
+# On Windows, run recipes with cmd.exe instead of `sh` (which Windows lacks
+# unless Git Bash is on PATH). Each recipe line runs in its own shell, so
+# `cd backend && ...` is scoped to that line only.
+set windows-shell := ["cmd.exe", "/c"]
+
 # Install backend + frontend dependencies.
 setup:
     cd backend && uv sync
