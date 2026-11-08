@@ -1,0 +1,89 @@
+# Job resource for the nih_transform bundle (M2-B). Eight sequential
+# notebook tasks: silver (10-13) -> gold dimensions/facts/mart (20-22) ->
+# the data-quality/EDA gate (30). Does not touch nih_bronze/nih_reference/
+# nih_eval -- those are owned by nih_data_foundation (M2-A) and are never
+# re-run by this job.
+resources:
+  jobs:
+    nih_transform:
+      name: nih_transform
+      description: >-
+        Network Intelligence Hub silver + gold transforms (M2-B): types and
+        cleans nih_bronze into nih_silver (inventory, PM + gaps, ops,
+        context), builds nih_gold (dimensions, facts, the
+        mart_network_health_15m wide mart), then runs the data-quality gate
+        and EDA/hero-sanity notebook. See databricks/README.md.
+      parameters:
+        - name: catalog
+          default: ${var.catalog}
+
+      tasks:
+        - task_key: "10_silver_inventory"
+          existing_cluster_id: ${var.job_cluster_id}
+          notebook_task:
+            notebook_path: ../notebooks/10_silver_inventory.py
+            base_parameters:
+              catalog: "{{job.parameters.catalog}}"
+
+        - task_key: "11_silver_pm"
+          depends_on:
+            - task_key: "10_silver_inventory"
+          existing_cluster_id: ${var.job_cluster_id}
+          notebook_task:
+            notebook_path: ../notebooks/11_silver_pm.py
+            base_parameters:
+              catalog: "{{job.parameters.catalog}}"
+
+        - task_key: "12_silver_ops"
+          depends_on:
+            - task_key: "11_silver_pm"
+          existing_cluster_id: ${var.job_cluster_id}
+          notebook_task:
+            notebook_path: ../notebooks/12_silver_ops.py
+            base_parameters:
+              catalog: "{{job.parameters.catalog}}"
+
+        - task_key: "13_silver_context"
+          depends_on:
+            - task_key: "12_silver_ops"
+          existing_cluster_id: ${var.job_cluster_id}
+          notebook_task:
+            notebook_path: ../notebooks/13_silver_context.py
+            base_parameters:
+              catalog: "{{job.parameters.catalog}}"
+
+        - task_key: "20_gold_dimensions"
+          depends_on:
+            - task_key: "13_silver_context"
+          existing_cluster_id: ${var.job_cluster_id}
+          notebook_task:
+            notebook_path: ../notebooks/20_gold_dimensions.py
+            base_parameters:
+              catalog: "{{job.parameters.catalog}}"
+
+        - task_key: "21_gold_facts"
+          depends_on:
+            - task_key: "20_gold_dimensions"
+          existing_cluster_id: ${var.job_cluster_id}
+          notebook_task:
+            notebook_path: ../notebooks/21_gold_facts.py
+            base_parameters:
+              catalog: "{{job.parameters.catalog}}"
+
+        - task_key: "22_gold_mart"
+          depends_on:
+            - task_key: "21_gold_facts"
+          existing_cluster_id: ${var.job_cluster_id}
+          notebook_task:
+            notebook_path: ../notebooks/22_gold_mart.py
+            base_parameters:
+              catalog: "{{job.parameters.catalog}}"
+
+        - task_key: "30_data_quality_eda"
+          depends_on:
+            - task_key: "22_gold_mart"
+          existing_cluster_id: ${var.job_cluster_id}
+          notebook_task:
+            notebook_path: ../notebooks/30_data_quality_eda.py
+            base_parameters:
+              catalog: "{{job.parameters.catalog}}"

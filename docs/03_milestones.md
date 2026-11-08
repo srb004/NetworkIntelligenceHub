@@ -7,8 +7,8 @@ Claude Code updates the Status column when a milestone completes.
 |---|---|---|---|
 | M0 | Context pack: CLAUDE.md, skills, docs, .gitignore | Plan | ✅ Done |
 | M1 | Repo foundation: structure, tooling, config, git init | Construct (setup) | ✅ Done |
-| M2 | Databricks data foundation: bronze → silver → gold + data-quality report | Analyze | ⏳ M2-A ✅, M2-B next |
-| M3 | Data access layer + as_of-safe agent tools (Databricks + DuckDB fallback) | Construct | ☐ |
+| M2 | Databricks data foundation: bronze → silver → gold + data-quality report | Analyze | ✅ Done |
+| M3 | Data access layer + as_of-safe agent tools (Databricks + DuckDB fallback) | Construct | ⏳ Next |
 | M4 | Knowledge vault RAG | Construct | ☐ |
 | M5 | LangGraph multi-agent RCA + eval harness (RS-01..RS-07) | Construct | ☐ |
 | M6 | FastAPI backend: REST + SSE agent stream + replay clock + Power BI config | Construct | ☐ |
@@ -38,8 +38,35 @@ schemas and 3 volumes; raw files uploaded via `just upload-raw`; `01_bronze_load
 bronze tables, `02_reference_load` loaded 6 reference tables (including `kv_doc_index`),
 `03_eval_load` loaded 3 eval tables into the isolated `nih_eval` schema — all with audit columns,
 dictionary-sourced comments, and a row-count validation gate that matched on every table. Full
-`00→01→02→03` job run confirmed green end to end. M2-B (silver cleaning + gold tables +
-data-quality/EDA notebook) is next.
+`00→01→02→03` job run confirmed green end to end.
+
+**M2-B ✅ (2026-11-08)** — `nih_transform` job (`10_silver_inventory` → `13_silver_context` →
+`20_gold_dimensions` → `22_gold_mart` → `30_data_quality_eda`) deployed and run green end to end
+against `dbx_migration_poc`. Silver: typed, deduped (`fm_alarms` on `(ne_id, managed_object,
+probable_cause, specific_problem, event_time_utc)` — `managed_object` had to be added to the key
+after inspection showed 29 of 34 "duplicate" groups without it were actually distinct real alarms,
+e.g. a site's AL/BL/CL cells all going out of service in the same second; with the corrected key
+the duplicate rate is 6/1,198 = 0.50%, matching the README/generator exactly), gap-flagged
+(`pm_gaps`: 1,243 random cell gaps ~0.3%, 163 Vendor-B EMS-outage cell gaps on 20 Oct, 330
+transport-collector-outage link gaps on 25 Oct — no random transport gaps in this generated run).
+Gold: `dim_site`/`dim_cell`/`topology_edges`, `fn_csr_sw_asof` SQL table function, 10 `fact_*`
+tables (dense cell/link grids with a `NULL`-safe `is_gap` flag — verified by a DQ assertion that
+gap rows never leak a non-NULL KPI or aggregate into a false 0%), and `mart_network_health_15m`.
+DQ gate: 70/70 checks passed (row counts, key uniqueness, timezone sanity, gap patterns, no future
+timestamps, gold KPI ranges — including an explicit `util_out_pct` ∈ [0, 110] bound, since egress
+micro-bursts legitimately push utilisation above the shaped-rate denominator; confirmed max
+104.36% — gap-null invariant). Hero sanity confirmed: `fn_csr_sw_asof('2026-10-30 19:15:00')`
+returns exactly the expected 14 CSRs on 7.5.0 (12 Riverside East + 2 Northgate pilots); ring-level
+R3 vs R4 loss at comparable utilisation shows no divergence on 17 Oct (pre-upgrade), an early
+R3-only signal on 28 Oct, and a clear R3-only spike on 30 Oct — but since `fact_ring_transport_15m`
+is traffic-weighted across 6-9 CSRs per ring, it dilutes a single bad CSR's severity. The
+per-CSR venue-proximate view (5-min grain, `30_data_quality_eda.py`) shows the real single-CSR
+picture on 30 Oct: R3's venue CSRs (`CSR-MKC021/022/027/028`) peak at 2.7-4.3% loss at 87-104%
+utilisation, while R4's venue CSRs stay at ≤0.05% loss even at 92-99% utilisation — `fact_*`
+tables at link/site grain are the right evidence source for single-CSR fault severity, not the
+ring-level mart (documented in `docs/data_dictionary_gold.md`). Liquid clustering via
+`df.write...clusterBy(...)` worked directly on this DBR version — no `ALTER TABLE ... CLUSTER BY`
+fallback was needed. M3 (as_of-safe agent tools) is next.
 
 **M3 Tools layer**
 - `nih.data` repository with Databricks and DuckDB backends behind one interface.

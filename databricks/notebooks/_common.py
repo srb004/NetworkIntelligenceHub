@@ -11,11 +11,15 @@
 # MAGIC **Inputs:** none of its own -- functions take `catalog` / paths as
 # MAGIC arguments from the calling notebook.
 # MAGIC
-# MAGIC **Outputs:** none -- a library of pure helper functions plus one
-# MAGIC function (`apply_column_comments`) that runs `ALTER TABLE` statements.
+# MAGIC **Outputs:** none -- a library of pure helper functions plus two
+# MAGIC functions (`apply_column_comments`, `write_delta_table`) that run DDL.
 # MAGIC
 # MAGIC **How to rerun:** not run directly; re-running the calling notebook
 # MAGIC re-runs this cell first.
+# MAGIC
+# MAGIC **M2-B note:** silver/gold notebooks additionally `%run ./_transforms`
+# MAGIC for the pure cast/time/gap/geo/aggregation helpers -- this file stays
+# MAGIC scoped to logging, audit columns, and table-write/comment plumbing.
 
 # COMMAND ----------
 
@@ -96,6 +100,30 @@ def read_source_csv(path: str) -> DataFrame:
         ) from exc
 
 
+BRONZE_AUDIT_COLUMNS = ["_source_file", "_ingested_at_utc", "_row_hash"]
+
+
+def drop_audit_columns(df: DataFrame) -> DataFrame:
+    """Drop the bronze audit columns (`_source_file`, `_ingested_at_utc`, `_row_hash`).
+
+    Silver/gold are rebuilt-from-scratch demo tables, not an append-only
+    pipeline that needs bronze-row provenance -- carrying these columns
+    forward serves no purpose, and silently breaks the first gold join of
+    two silver tables on a partial key (e.g. fact_changes joining
+    chg_change_targets to chg_changes on change_id alone): each side still
+    carries its own copy of all three columns, and `saveAsTable` then sees
+    duplicate column names (`COLUMN_ALREADY_EXISTS`). Called immediately
+    after every `spark.table(...nih_bronze...)` read in 10-13_silver_*.py.
+
+    Args:
+        df: DataFrame freshly read from a `nih_bronze` table.
+
+    Returns:
+        `df` with the three audit columns removed.
+    """
+    return df.drop(*BRONZE_AUDIT_COLUMNS)
+
+
 def add_audit_columns(df: DataFrame, ingested_at_utc: datetime) -> DataFrame:
     """Add `_source_file`, `_ingested_at_utc`, and `_row_hash` audit columns.
 
@@ -171,6 +199,45 @@ def apply_column_comments(
             f"ALTER TABLE `{catalog}`.`{schema}`.`{table}` "
             f"ALTER COLUMN `{row['column']}` COMMENT '{escaped}'"
         )
+
+
+def write_delta_table(
+    df: DataFrame,
+    catalog: str,
+    schema: str,
+    table: str,
+    comment: str,
+    cluster_by: list[str] | None = None,
+) -> str:
+    """Overwrite a managed Delta table and set its comment (silver/gold writer).
+
+    The silver/gold counterpart of the bronze/reference/eval write pattern in
+    01-03: full overwrite (these are small, rebuilt-from-scratch demo tables,
+    not incrementally merged), plus an optional `CLUSTER BY` for the larger
+    gold fact tables that agents/Power BI will filter by key + time.
+
+    Args:
+        df: DataFrame to write.
+        catalog: Unity Catalog catalog name.
+        schema: Target schema, "nih_silver" or "nih_gold".
+        table: Target table name.
+        comment: Table-level `COMMENT ON TABLE` text.
+        cluster_by: Optional column names for Delta liquid clustering (e.g.
+            `["site_id", "ts_local"]`); omitted for small dimension-shaped
+            tables where clustering has no benefit.
+
+    Returns:
+        The fully-qualified target table name, for logging/validation.
+    """
+    target = f"`{catalog}`.`{schema}`.`{table}`"
+    writer = df.write.format("delta").mode("overwrite").option("overwriteSchema", "true")
+    if cluster_by:
+        writer = writer.clusterBy(*cluster_by)
+    writer.saveAsTable(target)
+
+    escaped_comment = comment.replace("'", "''")
+    spark.sql(f"COMMENT ON TABLE {target} IS '{escaped_comment}'")
+    return target
 
 
 def validate_row_counts(results: list[tuple[str, int, int, str]]) -> None:

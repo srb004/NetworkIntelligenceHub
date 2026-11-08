@@ -14,7 +14,7 @@ Source: `qih_telecom_synthetic_v1/` (read-only). Catalog from env `DATABRICKS_CA
 ## Silver rules
 - **Time:** add `ts_utc` and `ts_local` to every time column. `fm_alarms` is UTC → local = UTC − 4 h. All others local (EDT) → UTC = local + 4 h.
 - **Duplicates:** fm_alarms ~0.5% duplicates → dedupe on (ne_id, probable_cause, event_time_utc) keeping the earliest `received_time_utc`; keep a `is_duplicate` audit table.
-- **Late data:** keep `file_received_ts` / `received_time_utc`; add `arrival_delay_min`. Replay filter uses **arrival time ≤ as_of** for realism (data the NOC would have seen).
+- **Late data:** keep `file_received_ts` / `received_time_utc`; add `arrival_delay_min`. Replay filter uses **arrival time ≤ as_of** for realism (data the NOC would have seen). `pm_cell_15min` has `file_received_ts` in the source, so its replay filter is `file_received_ts_local ≤ as_of`. **`pm_transport_5min` has no `file_received_ts` column in the source** (confirmed directly against the bronze CSV header) — its replay filter falls back to `ts_local ≤ as_of` (no arrival-delay/late-arrival modeling for transport data; M3's as_of-safe tools must apply this distinction per table, not assume every PM table carries an arrival timestamp).
 - **Gaps:** flag missing 15-min / 5-min intervals (`is_gap`): Vendor B 45-min gap on 20 Oct, transport 30-min gap on 25 Oct, about 0.3% random.
 - **Tickets:** keep `category_reported` (often wrong) – never treat it as truth; `parent_ticket_id` often missing.
 - **Software state:** `inventory_transport_nodes.current_sw_build` is the *end-of-period* state (after the rollback) → **leakage risk**. Agents must use `inventory_sw_history` with `effective_from ≤ as_of < effective_to`.
