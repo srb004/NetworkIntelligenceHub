@@ -2,8 +2,8 @@
 
 Where this sits in the flow:
     Verifies M5's future binding point: every public tool function across the
-    seven domain modules is registered, with a usable description and args
-    model.
+    domain modules is registered, with a usable description and args model
+    -- plus (M3-B) one entry per approved query_library.yaml template.
 """
 
 from __future__ import annotations
@@ -13,14 +13,35 @@ import inspect
 import pytest
 from pydantic import BaseModel
 
-from nih.tools import alarms, changes, context, impact, network, topology, transport
+from nih.tools import (
+    actions,
+    alarms,
+    changes,
+    context,
+    detect,
+    impact,
+    network,
+    topology,
+    transport,
+)
+from nih.tools import query_library as qlib
 from nih.tools.registry import TOOL_REGISTRY, get_tool, list_tools
 
-_DOMAIN_MODULES = [network, transport, alarms, changes, topology, context, impact]
+_DOMAIN_MODULES = [
+    network,
+    transport,
+    alarms,
+    changes,
+    topology,
+    context,
+    impact,
+    actions,
+    detect,
+]
 
 
 def _public_tool_function_names() -> set[str]:
-    """Every top-level, non-underscore function across the seven domain modules."""
+    """Every top-level, non-underscore function across the domain modules."""
     names: set[str] = set()
     for module in _DOMAIN_MODULES:
         for name, obj in inspect.getmembers(module, inspect.isfunction):
@@ -32,7 +53,8 @@ def _public_tool_function_names() -> set[str]:
 def test_registry_covers_every_public_tool_function() -> None:
     """Every public domain-tool function has exactly one registry entry."""
     registered = {spec.name for spec in TOOL_REGISTRY}
-    assert registered == _public_tool_function_names()
+    expected = _public_tool_function_names() | {t["id"] for t in qlib.list_query_templates()}
+    assert registered == expected
 
 
 def test_every_tool_spec_has_a_nonempty_description_and_args_model() -> None:

@@ -1,0 +1,377 @@
+# Approved "Ask the Network" query templates (M3-B), ported from
+# qih_telecom_synthetic_v1/reference/query_library.csv. Loaded and executed
+# ONLY by backend/src/nih/tools/query_library.py -- this is the entire
+# surface of SQL the "Ask the Network" path may ever run; there is no
+# free-form SQL anywhere downstream of this file.
+#
+# SQL dialect rules (same as every M3-A tool, see nih.data.dialect):
+#   - Table references use bare logical names from nih.data.tables.TABLE_MAP
+#     (e.g. "fact_alarms"), never a schema-qualified string -- the engine
+#     substitutes `backend.table(name)` for each name in `source_tables`.
+#   - `{{AS_OF:<rule_key>}}` expands to the WHERE-fragment from the matching
+#     nih.tools.asof filter (see query_library.py's _AS_OF_RULES). A template
+#     may use the same rule_key more than once (always expands to the same
+#     text+params) or two different rule_keys (e.g. a bare vs. aliased
+#     variant for a join) -- see Q16.
+#   - `{{IN:<param_name>:<column>}}` expands to `<column> IN (:p0, :p1, ...)`
+#     for a `list_str` parameter, via nih.data.dialect.in_clause.
+#   - No INTERVAL arithmetic, no Spark-only date()/hour() -- derived_params
+#     compute window bounds in Python; day-grouping uses ANSI
+#     CAST(col AS DATE) / EXTRACT(HOUR FROM col), portable on both backends.
+#   - Two numeric thresholds are embedded as literal SQL text rather than a
+#     bind parameter (Q15's "> 70", Q16's "0.1 *"), matching the original
+#     CSV's own style for a fixed template constant. A test asserts both
+#     stay in sync with nih.config.constants.Q15_HISTORICAL_UTIL_THRESHOLD_PCT
+#     / SLEEPING_CELL_VOLUME_RATIO.
+
+templates:
+  - id: Q01
+    question: "Which other sites run this router build?"
+    description: >-
+      When a software defect is suspected on a CSR build, finds every other
+      CSR currently running that same build -- establishes blast radius.
+    source_tables: [inventory_sw_history, inventory_transport_nodes]
+    params:
+      - {name: build, type: str, required: true, description: "Software build string, e.g. '7.5.0'."}
+    sql: |
+      SELECT h.node_id, n.site_id, n.ring_id, h.sw_build, h.effective_from_local, h.change_id
+      FROM inventory_sw_history h
+      JOIN inventory_transport_nodes n ON h.node_id = n.node_id
+      WHERE n.node_type = 'CSR' AND h.sw_build = :build AND {{AS_OF:sw_history_h}}
+      ORDER BY n.site_id
+    summary_template: "{row_count} CSR(s) on build {build} at {as_of}"
+
+  - id: Q02
+    question: "What changed on these sites in the last 7 days?"
+    description: >-
+      Changes (software, config, steering) started or merely planned on a
+      ring within the last 7 days before as_of -- "what changed before this
+      started?".
+    source_tables: [fact_changes]
+    params:
+      - {name: ring_id, type: str, required: true, pattern: "^R[1-5]$", description: "Ring id, e.g. 'R3'."}
+    derived_params:
+      - {name: lookback_start, kind: offset, anchor: as_of, unit: days, amount: -7}
+    mask_rule: changes
+    sql: |
+      SELECT change_id, target_type, target_id, site_id, ring_id, change_type, domain, summary,
+             risk, status, implementer_group, mop_doc_id, rollback_plan,
+             planned_start_local, planned_end_local, actual_start_local, actual_end_local
+      FROM fact_changes
+      WHERE ring_id = :ring_id
+        AND {{AS_OF:changes}}
+        AND COALESCE(actual_start_local, planned_start_local) >= :lookback_start
+      ORDER BY COALESCE(actual_start_local, planned_start_local)
+    summary_template: "{row_count} change(s) on ring {ring_id} in the last 7 days before {as_of}"
+
+  - id: Q03
+    question: "Show drop rate and PRB for the venue cluster tonight vs the last event."
+    description: >-
+      Per-site, per-day average drop rate and PRB during the evening (19:00-
+      22:00) on two given dates -- compares tonight to a prior comparable
+      event night.
+    source_tables: [pm_cell_15min]
+    params:
+      - {name: sites, type: list_str, required: true, description: "Site ids to compare."}
+      - {name: d1, type: datetime, required: true, description: "First date (any time on that day)."}
+      - {name: d2, type: datetime, required: true, description: "Second date (any time on that day)."}
+    sql: |
+      SELECT site_id, CAST(ts_local AS DATE) AS d,
+             AVG(sess_drop_rate_pct) AS drop_pct, AVG(prb_util_dl_pct) AS prb_pct
+      FROM pm_cell_15min
+      WHERE {{IN:sites:site_id}}
+        AND EXTRACT(HOUR FROM ts_local) BETWEEN 19 AND 22
+        AND CAST(ts_local AS DATE) IN (CAST(:d1 AS DATE), CAST(:d2 AS DATE))
+        AND {{AS_OF:cell_pm}}
+      GROUP BY site_id, CAST(ts_local AS DATE)
+      ORDER BY site_id, d
+    summary_template: "{row_count} site-day row(s) for {sites} on {d1}/{d2}"
+
+  - id: Q04
+    question: "Compare transport loss on these two rings' CSRs."
+    description: >-
+      Per-CSR average/max utilisation and loss on two rings over a window --
+      the control-group check: same load, different loss points at a
+      router/software cause, not capacity.
+    source_tables: [fact_transport_5m]
+    params:
+      - {name: ring_ids, type: list_str, required: true, pattern: "^R[1-5]$", description: "Exactly two ring ids, e.g. ['R3','R4']."}
+      - {name: t0, type: datetime, required: true}
+      - {name: t1, type: datetime, required: true}
+    sql: |
+      SELECT ring_id, node_id, AVG(util_out_pct) AS util, AVG(loss_pct) AS loss, MAX(loss_pct) AS max_loss
+      FROM fact_transport_5m
+      WHERE {{IN:ring_ids:ring_id}}
+        AND ts_local BETWEEN :t0 AND :t1
+        AND {{AS_OF:transport_pm}}
+      GROUP BY ring_id, node_id
+      ORDER BY ring_id, loss DESC
+    summary_template: "{row_count} CSR-ring row(s) over {t0}-{t1}"
+
+  - id: Q05
+    question: "Which cells have the worst drop rate right now?"
+    description: "Top 20 cells by drop rate at the current 15-min interval."
+    source_tables: [pm_cell_15min]
+    sql: |
+      SELECT cell_id, site_id, sess_drop_rate_pct, prb_util_dl_pct, user_plane_latency_ms
+      FROM pm_cell_15min
+      WHERE ts_local = :as_of AND {{AS_OF:cell_pm}}
+      ORDER BY sess_drop_rate_pct DESC
+      LIMIT 20
+    summary_template: "{row_count} cell(s), worst drop rate at {as_of}"
+
+  - id: Q06
+    question: "Is there an event at the arena tonight?"
+    description: "Venue-proximate events scheduled on as_of's calendar day -- the event calendar is always visible."
+    source_tables: [fact_events_context]
+    derived_params:
+      - {name: day_start, kind: day_start, anchor: as_of}
+      - {name: day_end, kind: day_end, anchor: as_of}
+    sql: |
+      SELECT event_id, venue_id, event_type, event_name, start_local, end_local, site_id, ring_id
+      FROM fact_events_context
+      WHERE start_local >= :day_start AND start_local < :day_end
+      ORDER BY start_local
+    summary_template: "{row_count} event(s) today ({as_of})"
+
+  - id: Q07
+    question: "Any active weather alerts?"
+    description: "Observed weather alert hours in the 6 hours before as_of."
+    source_tables: [ctx_weather_hourly]
+    derived_params:
+      - {name: lookback_start, kind: offset, anchor: as_of, unit: hours, amount: -6}
+    sql: |
+      SELECT weather_zone, ts_local, active_alert, gust_mph, precip_in
+      FROM ctx_weather_hourly
+      WHERE active_alert IS NOT NULL
+        AND ts_local BETWEEN :lookback_start AND :as_of
+        AND {{AS_OF:weather_observed}}
+      ORDER BY ts_local
+    summary_template: "{row_count} alert hour(s) in the last 6h before {as_of}"
+
+  - id: Q08
+    question: "Which sites are on battery or have power alarms?"
+    description: "Sites with an active mains-failure/on-battery alarm in the 6 hours before as_of."
+    source_tables: [fact_alarms]
+    mask_rule: alarms
+    derived_params:
+      - {name: lookback_start_utc, kind: offset, anchor: as_of_utc, unit: hours, amount: -6}
+    sql: |
+      SELECT site_id, specific_problem, event_time_utc, cleared_time_utc
+      FROM fact_alarms
+      WHERE event_type = 'environmentalAlarm'
+        AND specific_problem IN ('Mains failure', 'Running on battery', 'Battery low voltage')
+        AND event_time_utc BETWEEN :lookback_start_utc AND :as_of_utc
+        AND {{AS_OF:alarms}}
+      ORDER BY event_time_utc
+    summary_template: "{row_count} battery/power alarm(s) in the last 6h before {as_of}"
+
+  - id: Q09
+    question: "List open alarms on a site's CSR."
+    description: "Alarms currently active (raised, not yet cleared) on one CSR."
+    source_tables: [fact_alarms]
+    mask_rule: alarms
+    params:
+      - {name: csr, type: str, required: true, description: "CSR node id, e.g. 'CSR-MKC021'."}
+    sql: |
+      SELECT alarm_id, specific_problem, perceived_severity, event_time_utc, cleared_time_utc, additional_text
+      FROM fact_alarms
+      WHERE ne_id = :csr
+        AND {{AS_OF:alarms}}
+        AND (cleared_time_utc IS NULL OR cleared_time_utc > :as_of_utc)
+      ORDER BY event_time_utc
+    summary_template: "{row_count} open alarm(s) on {csr}"
+
+  - id: Q10
+    question: "Who are the neighbours of this cell and what is their backhaul headroom?"
+    description: >-
+      RAN neighbours of a cell, with their serving CSR's average backhaul
+      utilisation over the last 30 minutes -- a steering-candidate check.
+    source_tables: [inventory_cell_neighbors, dim_cell, dim_site, fact_transport_5m]
+    params:
+      - {name: cell, type: str, required: true, description: "Source cell id."}
+    derived_params:
+      - {name: lookback_start, kind: offset, anchor: as_of, unit: minutes, amount: -30}
+    sql: |
+      SELECT n.target_cell_id, c.site_id, s.ring_id, AVG(p.util_out_pct) AS bh_util
+      FROM inventory_cell_neighbors n
+      JOIN dim_cell c ON n.target_cell_id = c.cell_id
+      JOIN dim_site s ON c.site_id = s.site_id
+      JOIN fact_transport_5m p ON p.node_id = s.csr_id
+      WHERE n.source_cell_id = :cell
+        AND p.ts_local BETWEEN :lookback_start AND :as_of
+        AND {{AS_OF:transport_pm_p}}
+      GROUP BY n.target_cell_id, c.site_id, s.ring_id
+    summary_template: "{row_count} neighbour(s) of {cell} with backhaul utilisation"
+
+  - id: Q11
+    question: "Care contacts by site in the last two hours."
+    description: "Customer-care contact counts by (site, category) over the last 2 hours."
+    source_tables: [fact_care_contacts]
+    derived_params:
+      - {name: lookback_start, kind: offset, anchor: as_of, unit: hours, amount: -2}
+    sql: |
+      SELECT serving_site_id, category, COUNT(*) AS n
+      FROM fact_care_contacts
+      WHERE contact_ts_local BETWEEN :lookback_start AND :as_of
+        AND {{AS_OF:care_contacts_event}}
+      GROUP BY serving_site_id, category
+      ORDER BY n DESC
+    summary_template: "{row_count} (site, category) group(s) in the last 2h before {as_of}"
+
+  - id: Q12
+    question: "Similar past tickets for this site cluster."
+    description: >-
+      Tickets for a set of sites, with future resolution masked and work
+      notes trimmed to what was known at as_of.
+    source_tables: [fact_tickets]
+    mask_rule: tickets
+    params:
+      - {name: sites, type: list_str, required: true}
+    sql: |
+      SELECT ticket_id, created_ts_local, closed_ts_local, title, resolution_code, work_notes
+      FROM fact_tickets
+      WHERE {{IN:sites:site_id}}
+        AND {{AS_OF:tickets}}
+      ORDER BY created_ts_local DESC
+    summary_template: "{row_count} ticket(s) for sites {sites}"
+
+  - id: Q13
+    question: "Which sites share this ring?"
+    description: "Every site on a given transport ring."
+    source_tables: [dim_site]
+    params:
+      - {name: ring_id, type: str, required: true, pattern: "^R[1-5]$"}
+    sql: |
+      SELECT site_id, site_name, csr_id
+      FROM dim_site
+      WHERE ring_id = :ring_id
+      ORDER BY site_id
+    summary_template: "{row_count} site(s) on ring {ring_id}"
+
+  - id: Q14
+    question: "Field dispatches open or completed today."
+    description: "Dispatches started on as_of's calendar day, with future arrival/completion masked."
+    source_tables: [fact_dispatches]
+    mask_rule: dispatches
+    derived_params:
+      - {name: day_start, kind: day_start, anchor: as_of}
+      - {name: day_end, kind: day_end, anchor: as_of}
+    sql: |
+      SELECT dispatch_id, ticket_id, site_id, work_type, action_taken, parts_replaced, outcome,
+             tech_notes, dispatched_ts_local, arrived_ts_local, completed_ts_local
+      FROM fact_dispatches
+      WHERE dispatched_ts_local >= :day_start AND dispatched_ts_local < :day_end
+        AND {{AS_OF:dispatches_event}}
+      ORDER BY dispatched_ts_local
+    summary_template: "{row_count} dispatch(es) today ({as_of})"
+
+  - id: Q15
+    question: "Did utilisation on these CSRs reach this level before the change?"
+    description: >-
+      Per-CSR, per-day max utilisation/loss, restricted to days where
+      utilisation exceeded 70% -- "did this CSR carry this load before, and
+      with what loss?". 70% must stay in sync with
+      nih.config.constants.Q15_HISTORICAL_UTIL_THRESHOLD_PCT (see a unit
+      test enforcing this).
+    source_tables: [fact_transport_5m]
+    params:
+      - {name: csrs, type: list_str, required: true}
+    sql: |
+      SELECT node_id, CAST(ts_local AS DATE) AS d, MAX(util_out_pct) AS max_util, MAX(loss_pct) AS max_loss
+      FROM fact_transport_5m
+      WHERE {{IN:csrs:node_id}}
+        AND {{AS_OF:transport_pm}}
+      GROUP BY node_id, CAST(ts_local AS DATE)
+      HAVING MAX(util_out_pct) > 70
+      ORDER BY d
+    summary_template: "{row_count} node-day row(s) with util > 70% for {csrs}"
+
+  - id: Q16
+    question: "Sleeping cells: cells with traffic far below baseline but 100% availability."
+    description: >-
+      Cells carrying under 10% of their own same-hour baseline median
+      traffic while reporting 100% availability and no alarms -- the
+      sleeping-cell signature. 0.1 must stay in sync with
+      nih.config.constants.SLEEPING_CELL_VOLUME_RATIO (see a unit test
+      enforcing this). The baseline CTE is as_of-filtered too (a real
+      leakage gap in the original CSV template, fixed on this port).
+    source_tables: [pm_cell_15min]
+    params:
+      - {name: t0, type: datetime, required: true}
+      - {name: t1, type: datetime, required: true}
+    sql: |
+      WITH b AS (
+          SELECT cell_id, EXTRACT(HOUR FROM ts_local) AS h,
+                 PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY dl_volume_gb) AS med
+          FROM pm_cell_15min
+          WHERE {{AS_OF:cell_pm}}
+          GROUP BY cell_id, EXTRACT(HOUR FROM ts_local)
+      )
+      SELECT p.cell_id, p.ts_local, p.dl_volume_gb, b.med
+      FROM pm_cell_15min p
+      JOIN b ON p.cell_id = b.cell_id AND EXTRACT(HOUR FROM p.ts_local) = b.h
+      WHERE p.cell_avail_pct = 100
+        AND p.dl_volume_gb < 0.1 * b.med
+        AND b.med > 1
+        AND p.ts_local BETWEEN :t0 AND :t1
+        AND {{AS_OF:cell_pm_p}}
+    summary_template: "{row_count} sleeping-cell interval(s) between {t0} and {t1}"
+
+  - id: Q17
+    question: "Handover success trend on a cluster."
+    description: "Per-site, per-day average handover success rate for a set of sites."
+    source_tables: [pm_cell_15min]
+    params:
+      - {name: sites, type: list_str, required: true}
+    sql: |
+      SELECT CAST(ts_local AS DATE) AS d, site_id, AVG(ho_sr_pct) AS ho_sr
+      FROM pm_cell_15min
+      WHERE {{IN:sites:site_id}}
+        AND {{AS_OF:cell_pm}}
+      GROUP BY CAST(ts_local AS DATE), site_id
+      ORDER BY d
+    summary_template: "{row_count} site-day HO-success row(s) for {sites}"
+
+  - id: Q18
+    question: "Which links run on leased circuits and from which provider?"
+    description: "Every transport link on a leased-circuit medium -- always visible (static topology)."
+    source_tables: [topology_edges]
+    sql: |
+      SELECT link_id, a_node, circuit_id, circuit_provider, shaped_rate_mbps
+      FROM topology_edges
+      WHERE medium = 'leased_ethernet'
+    summary_template: "{row_count} leased-circuit link(s)"
+
+  - id: Q19
+    question: "Show the alarm storm by type for the last hour."
+    description: "Alarm counts grouped by (type, severity) in the hour before as_of."
+    source_tables: [fact_alarms]
+    derived_params:
+      - {name: lookback_start_utc, kind: offset, anchor: as_of_utc, unit: hours, amount: -1}
+    sql: |
+      SELECT specific_problem, perceived_severity, COUNT(*) AS n
+      FROM fact_alarms
+      WHERE event_time_utc BETWEEN :lookback_start_utc AND :as_of_utc
+        AND {{AS_OF:alarms}}
+      GROUP BY specific_problem, perceived_severity
+      ORDER BY n DESC
+    summary_template: "{row_count} alarm type/severity group(s) in the last hour before {as_of}"
+
+  - id: Q20
+    question: "UL interference on NR cells today."
+    description: "Top 10 NR cells by max uplink noise rise on as_of's calendar day."
+    source_tables: [pm_cell_15min]
+    derived_params:
+      - {name: day_start, kind: day_start, anchor: as_of}
+      - {name: day_end, kind: day_end, anchor: as_of}
+    sql: |
+      SELECT cell_id, MAX(ul_noise_rise_db) AS max_ul_noise
+      FROM pm_cell_15min
+      WHERE technology = 'NR'
+        AND ts_local >= :day_start AND ts_local < :day_end
+        AND {{AS_OF:cell_pm}}
+      GROUP BY cell_id
+      ORDER BY max_ul_noise DESC
+      LIMIT 10
+    summary_template: "{row_count} NR cell(s) by UL noise today"

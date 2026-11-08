@@ -83,3 +83,56 @@ domain modules (`network`, `transport`, `alarms`, `changes`, `topology`, `contex
 expose typed, `as_of`-safe functions; `registry.py` lists every one as a `ToolSpec` (name,
 LLM-facing description, pydantic args model, handler) for M5's LangGraph/LangChain binding. Full
 tool-by-tool reference: `docs/tools_catalog.md`.
+
+## Query library — "Ask the Network" (M3-B)
+
+`tools/queries/query_library.yaml` + `tools/query_library.py` is the one SQL surface the
+natural-language "Ask the Network" feature may ever run: 20 fixed templates (`Q01`-`Q20`, ported from
+`reference/query_library.csv`), each with a pydantic model built once at load time
+(`pydantic.create_model(..., extra="forbid")`) from the template's typed `params`, so an unknown or
+ill-typed parameter is rejected before any SQL runs. A template's SQL uses bare logical table names
+(resolved via `backend.table()`, same as every M3-A tool) plus two declarative tokens:
+`{{AS_OF:<rule_key>}}` (expands to one of `asof.py`'s existing WHERE-fragments — no new leakage rule
+is ever invented here) and `{{IN:<param>:<column>}}` (a portable `IN (...)` clause). Derived window
+parameters (a 7-day lookback, "today", etc.) are computed in Python from three generic `kind`s
+(`offset`/`day_start`/`day_end`), never SQL `INTERVAL`. `run_query_template(query_id, params, as_of)`
+validates, binds, and runs through the same read-only guard as every other tool, returning a cited
+`ToolResult`. Each template is also registered individually in `nih.tools.registry` (generated
+directly from the YAML, so the registry can never drift from the approved set).
+
+## Action-precondition checker (M3-B)
+
+`tools/actions.py` is the demo's core safety mechanism: whether a catalogued action
+(`reference/action_catalog.csv`) is eligible against specific targets is a deterministic, named,
+testable set of checks — never an LLM's opinion. One `_check_<action_id>` function per action builds
+a `list[PreconditionCheck]` (`rule_text`, `observed_value`, `threshold`, `passed`, `evidence_id`),
+reusing M3-A's evidence tools for every underlying fact. `check_action(action_id, targets, as_of)`
+returns the full `ActionAssessment` (eligible/not, failed checks, warnings, info, plus the catalog's
+risk tier/approval/blast-radius/verification/rollback); `rank_actions(root_cause_l3, targets, as_of)`
+assesses every plausible candidate for a taxonomy L3 failure mode, ordered by risk tier — this is
+what deterministically rejects traffic steering onto an already-defective ring (confirmed against
+real data: RS-02's steering scenario fails on PRB, backhaul, and open-alarm checks simultaneously).
+
+## Anomaly / incident detection (M3-B)
+
+`tools/detect.py` turns raw KPI drift into something worth investigating before a root cause is
+known. `detect_anomalies(as_of, lookback_minutes=60)` runs one set-based query per grain
+(site/cell/CSR) comparing current KPIs against absolute health thresholds *and* a same-hour-of-day
+7-day baseline median (`PERCENTILE_CONT`, as_of-safe throughout). `group_incidents(anomalies, as_of)`
+clusters by ring into candidate incidents, deliberately classifying a ring with only `severity="info"`
+signals (high PRB, or queue-drops/CRC-errors with no accompanying real-fault signal) as
+`informational`, not an incident — confirmed against real data that `out_queue_drops`/`in_crc_errors`
+legitimately spike 3-20× baseline under expected event load with no underlying fault, so they can
+never trigger an incident standalone. Two signals are deliberately **generic** rather than tied to one
+incident's exact symptom, so each catches a whole failure-mode family: `thp_degradation_pct` (any
+site-wide throughput collapse at comparable-or-lower load, e.g. thermal throttling) and
+`traffic_drop_with_alarm` (any cell traffic collapse co-occurring with a physical equipment/
+environment alarm on the same site, e.g. antenna misalignment). When real anomalies span
+`MARKET_WIDE_RING_THRESHOLD`+ rings at the same `as_of` snapshot — a core-domain fault showing up as
+the same symptom network-wide, not a ring-local one — `group_incidents` merges every ring-scoped
+incident into a single `scope="market"` incident and attaches any active CORE alarm
+(`alarms.get_core_alarms`, a new tool scoped to `ne_type='CORE'` elements that have no site/ring) as
+`core_evidence`. `tests/eval/detection_report.py` — the only code in the repo permitted to read
+`qih_telecom_synthetic_v1/eval/` — scores this pair's recall against all 15 ground-truth incidents:
+13/13 real-fault incidents detected, with both negative-control incidents (expected event load; mains
+failure with no service impact) correctly producing no incident (`just detection-report`).

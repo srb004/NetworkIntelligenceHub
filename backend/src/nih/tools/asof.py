@@ -89,17 +89,35 @@ def default_window(as_of_local: datetime, hours: float) -> TimeWindow:
 # --- Layer 1: row-visibility SQL fragments -----------------------------------
 
 
-def cell_pm_filter(as_of_local: datetime) -> AsOfFilter:
-    """Cell PM is hidden until both its interval time and its file have arrived."""
+def cell_pm_filter(as_of_local: datetime, table_alias: str = "") -> AsOfFilter:
+    """Cell PM is hidden until both its interval time and its file have arrived.
+
+    Args:
+        as_of_local: The replay clock.
+        table_alias: Optional SQL table alias prefix (including the trailing
+            '.', e.g. "p."), for a query that joins `pm_cell_15min` to
+            another table (or to itself, as a CTE) under an alias -- see
+            `nih.tools.query_library`'s Q16 (sleeping cells), which applies
+            this filter twice under two different aliases.
+    """
     return AsOfFilter(
-        where_sql="ts_local <= :as_of AND file_received_ts_local <= :as_of",
+        where_sql=(
+            f"{table_alias}ts_local <= :as_of AND {table_alias}file_received_ts_local <= :as_of"
+        ),
         params={"as_of": as_of_local},
     )
 
 
-def transport_pm_filter(as_of_local: datetime) -> AsOfFilter:
-    """Transport PM has no arrival-delay column -- visible on `ts_local` alone."""
-    return AsOfFilter(where_sql="ts_local <= :as_of", params={"as_of": as_of_local})
+def transport_pm_filter(as_of_local: datetime, table_alias: str = "") -> AsOfFilter:
+    """Transport PM has no arrival-delay column -- visible on `ts_local` alone.
+
+    Args:
+        as_of_local: The replay clock.
+        table_alias: Optional SQL table alias prefix (including the trailing
+            '.'), for a query that joins `fact_transport_5m`/`pm_transport_5min`
+            to another table under an alias.
+    """
+    return AsOfFilter(where_sql=f"{table_alias}ts_local <= :as_of", params={"as_of": as_of_local})
 
 
 def alarms_filter(as_of_utc: datetime) -> AsOfFilter:

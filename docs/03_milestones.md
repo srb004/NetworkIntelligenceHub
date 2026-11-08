@@ -8,8 +8,8 @@ Claude Code updates the Status column when a milestone completes.
 | M0 | Context pack: CLAUDE.md, skills, docs, .gitignore | Plan | ✅ Done |
 | M1 | Repo foundation: structure, tooling, config, git init | Construct (setup) | ✅ Done |
 | M2 | Databricks data foundation: bronze → silver → gold + data-quality report | Analyze | ✅ Done |
-| M3 | Data access layer + as_of-safe agent tools (Databricks + DuckDB fallback) | Construct | ⏳ In progress (M3-A ✅) |
-| M4 | Knowledge vault RAG | Construct | ☐ |
+| M3 | Data access layer + as_of-safe agent tools (Databricks + DuckDB fallback) | Construct | ✅ Done |
+| M4 | Knowledge vault RAG | Construct | ⏳ Up next |
 | M5 | LangGraph multi-agent RCA + eval harness (RS-01..RS-07) | Construct | ☐ |
 | M6 | FastAPI backend: REST + SSE agent stream + replay clock + Power BI config | Construct | ☐ |
 | M7 | Portal shell + Overview + Root Cause AI pages | Construct | ☐ |
@@ -101,6 +101,58 @@ exports all 22 gold/silver/reference tables (1,591,534 rows) via DuckDB's own pa
 `sw_build_end_of_period`. Fixed a `.gitignore` gap found along the way: the `/data/` rule only
 matched a repo-root `data/`, not `backend/data/` (where `parquet_dir` actually resolves given `just`'s
 `cd backend && ...` convention) — widened to `data/` (any depth). M5 (LangGraph agents) is next.
+
+**M3-B ✅ (2026-11-08)** — Query library, action-precondition checker, and anomaly detection, all
+reusing M3-A's `DataBackend`/read-only guard/`asof.py`/`Evidence`/`registry.py` unchanged. **Query
+library** (`tools/query_library.py` + `tools/queries/query_library.yaml`): 20 templates (`Q01`-`Q20`)
+ported from `reference/query_library.csv` against gold/silver logical names, each with a pydantic
+model built once at load time (`extra="forbid"`, rejects unknown/ill-typed params), `as_of` handling
+via a small dispatch table into `asof.py` (no new leakage rule invented), and a Q16 leakage gap fixed
+along the way (the original CSV's sleeping-cell baseline CTE had no as_of filter at all). **Action
+checker** (`tools/actions.py`): one `_check_<action_id>` function per action building named,
+testable `PreconditionCheck`s from M3-A tools; `check_action`/`rank_actions` confirmed against real
+data — RS-02's steering scenario (30-Oct 21:15, `MKC021-AN`→`MKC025-AN`/`MKC027-AN`) correctly **not
+eligible** (PRB 96.56% vs 70% threshold, backhaul 104.36% vs 60%, 3 open transport alarms, all fail;
+blast radius 2/6 passes); hero `ACT-CSR-RB-01`/`ACT-CSR-QOS-01` both eligible at 19:15 with a
+busy-hour warning on the rollback; the INC-1007 look-alike correctly shows `ACT-CSR-RB-01` **not**
+eligible on R5 (no prior build — R5 never received the 7.5.0 upgrade) while `ACT-PROV-TKT-01` is
+eligible. **Anomaly detection** (`tools/detect.py`): `detect_anomalies`/`group_incidents` compare
+every site/cell/CSR against absolute thresholds and a same-hour-of-day 7-day baseline median; found
+and fixed two real false-positive bugs along the way (queue-drops/CRC-errors are never exactly zero
+in normal operation, and even baseline-relative they legitimately spike 3-20× under expected event
+load with no fault — both now reported at `severity="info"`, never alone sufficient to raise an
+incident). A first `detection_report.py` run found **10/12** real-fault incidents (INC-1005 antenna
+misalignment and INC-1011 HVAC throttling missed; INC-1010 core AMF overload treated as structurally
+out of scope).
+
+**M3-B follow-up ✅ (2026-11-08)** — three targeted fixes against that report, re-checking the
+"structurally undetectable"/"signal-coverage gap" calls against real data rather than accepting them:
+(1) **market-wide incidents** — INC-1010's RRC-setup-success drop *was* already being caught per-site
+(it just produced 5 separate per-ring incidents instead of 1); `group_incidents` now merges every
+ring-scoped incident into one `scope="market"` incident when real anomalies span
+`MARKET_WIDE_RING_THRESHOLD` (3 of 5) or more rings at once, attaching the active `AMF-POOL1-02`
+"Processing overload" CORE alarm as `core_evidence` via a new `alarms.get_core_alarms(as_of)` tool
+(CORE alarms have no site/ring, confirmed directly against `fact_alarms`); (2) a generic
+`thp_degradation_pct` signal (site `dl_user_thp_mbps` ≥35% below baseline at comparable-or-lower PRB
+load) catches INC-1011's throughput-only HVAC symptom; (3) a generic `traffic_drop_with_alarm` signal
+(cell volume ≥40% below baseline co-occurring with an active VSWR/HVAC/temperature alarm on the same
+site) catches INC-1005's antenna misalignment. All three thresholds are telecom rules-of-thumb in
+`constants.py` (`MARKET_WIDE_RING_THRESHOLD`, `THP_DROP_RATIO`, `VOLUME_DROP_RATIO`), not tuned to the
+observed incident magnitudes. Re-ran `detection_report.py`: **13/13** real-fault incidents now
+detected, both negative controls (INC-1009 expected event load, INC-1017 mains failure/no impact)
+still correctly produce no incident. 188 tests green (`just test`: 164 unit, up from 156; `just
+test-integration`: 24, all still passing including the pre-existing hero/RS-02/17-Oct scenarios).
+M5 (LangGraph agents) is next; M4 (RAG) is queued before it per the milestone order above.
+
+**Known false positive for M10 review:** at 17-Oct 21:00 (the "expected event load, no fault"
+scenario), `group_incidents` returns one real `scope="ring"` candidate incident on **R1** (severity
+`warning`, `loss_pct` at 0.0778% — just over `DEGRADED_LOSS_FLOOR_PCT`'s 0.05% floor) alongside the
+correctly-informational R3/R4 venue rings. R1 isn't part of this scenario's event at all, so this
+reads as realistic background transport noise crossing the absolute floor, not a venue-load
+artifact — but it *would* surface as a candidate incident on the Overview page. Worth a look during
+M10 hardening: either accept it as realistic noise (the floor is already sourced from
+`action_catalog.csv`'s own "healthy" definition) or add a minimum-duration/persistence check before
+a single-sample loss spike counts as a candidate incident.
 
 **M4 RAG** – vault chunked by heading, embedded, searchable; KI-7712 (KV-001) and KV-004 retrieved for the hero query.
 

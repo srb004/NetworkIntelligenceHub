@@ -14,7 +14,7 @@ import pandas as pd
 import pytest
 
 from nih.data.duckdb_backend import DuckDBBackend
-from nih.tools.alarms import alarm_storm_summary, get_active_alarms
+from nih.tools.alarms import alarm_storm_summary, get_active_alarms, get_core_alarms
 
 
 def _alarm_row(**overrides: object) -> dict[str, object]:
@@ -76,6 +76,40 @@ def test_get_active_alarms_end_to_end_filters_and_masks() -> None:
     rows = result.evidence[0].rows
     assert [r["alarm_id"] for r in rows] == ["A1"]
     assert rows[0]["cleared_time_utc"] is None
+
+
+def test_get_core_alarms_returns_only_ne_type_core() -> None:
+    """A CORE alarm (no site_id/ring_id) is returned; a scoped RAN_NODE alarm is excluded."""
+    df = pd.DataFrame(
+        [
+            _alarm_row(
+                alarm_id="A1",
+                ne_type="CORE",
+                ne_id="AMF-POOL1-02",
+                site_id=None,
+                ring_id=None,
+                probable_cause="resourceAtOrNearingCapacity",
+                specific_problem="Processing overload",
+            ),
+            _alarm_row(alarm_id="A2", ne_type="RAN_NODE"),
+        ]
+    )
+    backend = DuckDBBackend.from_dataframes({"fact_alarms": df})
+
+    result = get_core_alarms(datetime(2026, 10, 30, 19, 15), backend=backend)
+
+    rows = result.evidence[0].rows
+    assert [r["alarm_id"] for r in rows] == ["A1"]
+
+
+def test_get_core_alarms_empty_when_none_active() -> None:
+    """No active CORE alarm -> an empty result with a warning, not an error."""
+    backend = DuckDBBackend.from_dataframes({"fact_alarms": pd.DataFrame([_alarm_row()])})
+
+    result = get_core_alarms(datetime(2026, 10, 30, 19, 15), backend=backend)
+
+    assert result.evidence == []
+    assert result.warnings
 
 
 def test_alarm_storm_summary_groups_by_type_severity_and_maintenance() -> None:

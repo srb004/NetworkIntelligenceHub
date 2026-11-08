@@ -76,3 +76,120 @@ ENV_ALARM_NE_TYPE = "SITE_ENV"
 # by DuckDBBackend and scripts/export_gold_parquet.py, e.g. "nih_gold" ->
 # "gold" -> data/parquet/gold/<table>.parquet.
 SCHEMA_NAME_PREFIX = "nih_"
+
+# --- M3-B: query_library.py (Q15 "did utilisation reach this level before") ---
+# qih_telecom_synthetic_v1/reference/query_library.csv's Q15 SQL hardcodes
+# "HAVING max_util > 70" -- promoted to a named constant on the port.
+Q15_HISTORICAL_UTIL_THRESHOLD_PCT = 70.0
+
+# --- M3-B: tools/actions.py (action_catalog.csv preconditions) ---
+# ACT-STEER-01 blast_radius_limit ("<= 6 cells").
+STEER_01_BLAST_RADIUS_CELLS = 6
+# ACT-CSR-RB-01 / ACT-CSR-QOS-01 batch limit ("<= 12 CSRs" / "<= 12 CSRs per batch").
+CSR_BATCH_LIMIT = 12
+# ACT-CSR-QOS-01 precondition: "Build 7.5.0; ... vendor-approved workaround for KI-7712".
+CSR_QOS_01_REQUIRED_BUILD = "7.5.0"
+# ACT-RAN-REVERT-01 precondition: "Change in last 72 h on affected cells".
+RAN_REVERT_01_LOOKBACK_DAYS = 3
+# ACT-CAP-TEMP-01 precondition: "forecast PRB > 95% for > 1 h" -- no forecast table
+# exists (confirmed in M3-A), so observed PRB is used as a documented substitute.
+CAP_TEMP_01_PRB_THRESHOLD_PCT = 95.0
+# ACT-CELL-RST-01 precondition: "No traffic on cell" -- near-zero, not exactly 0,
+# since a cell can carry trace background signalling traffic.
+CELL_RST_01_NEAR_ZERO_VOLUME_GB = 0.05
+
+# "Avoid peak unless impact is ongoing" (ACT-CSR-RB-01) has no clock hours in the
+# catalog -- chosen to bracket the hero's 18:30-23:30 evening-event impact window
+# (docs/01_plan.md, ground_truth_incidents.csv INC-1016). A documented assumption,
+# not a sourced number -- see the M3-B plan's "Flagged" section.
+BUSY_HOUR_START = 17
+BUSY_HOUR_END = 23
+
+# fm_alarms.probable_cause groupings used by ACT-CELL-RST-01 / ACT-DISPATCH-01 /
+# ACT-CORE-ESC-01 to tell a hardware/power cause from a software/capacity one.
+# Reverse-engineered from the raw vocabulary confirmed in M3-A (fm_alarms.csv),
+# not stated in any data dictionary -- a documented judgment call.
+HARDWARE_ALARM_CAUSES = frozenset(
+    {
+        "equipmentAlarm",
+        "equipmentMalfunction",
+        "fanFailure",
+        "transmitterFailure",
+        "lossOfSignal",
+        "enclosureDoorOpen",
+        "degradedSignal",
+    }
+)
+POWER_ALARM_CAUSES = frozenset({"powerProblem"})
+# fm_alarms.specific_problem values indicating a site is currently on battery
+# power (ACT-GEN-01's "mains failure" precondition) -- confirmed vocabulary
+# from the raw bronze CSV (also used by Q08 in query_library.csv).
+ON_BATTERY_SPECIFIC_PROBLEMS = frozenset(
+    {"Mains failure", "Running on battery", "Battery low voltage"}
+)
+
+# --- M3-B: tools/detect.py (anomaly detection thresholds) ---
+# Healthy rule-of-thumb ranges per kpi_definitions.csv / the telecom-network-
+# analytics skill (RRC/E-RAB setup >99%, HO success >98%, drop rate <1%,
+# availability >99.9%).
+SESS_DROP_RATE_HEALTHY_PCT = 1.0
+HO_SR_HEALTHY_PCT = 98.0
+RRC_SR_HEALTHY_PCT = 99.0
+CELL_AVAIL_HEALTHY_PCT = 99.9
+# Sleeping cell: traffic volume below this fraction of the same-hour 7-day
+# baseline median, at 100% availability and no alarms (M3-B task spec).
+SLEEPING_CELL_VOLUME_RATIO = 0.10
+# UL noise rise: no explicit number in kpi_definitions.csv ("TDD sync loss
+# raises this sharply") -- a telecom rule-of-thumb assumption, flagged in the
+# M3-B plan for review.
+UL_NOISE_RISE_HEALTHY_DB = 6.0
+# detect_anomalies default lookback window (M3-B task spec default).
+DEFAULT_DETECTION_LOOKBACK_MINUTES = 60
+# Same-hour baseline lookback for detect_anomalies (M3-B task spec: "a
+# same-hour baseline from the previous 7 days").
+DETECTION_BASELINE_LOOKBACK_DAYS = 7
+# High-PRB-alone ("looks like capacity but nothing is actually wrong") floor --
+# below this, high utilisation isn't even worth flagging as informational.
+HIGH_PRB_INFORMATIONAL_THRESHOLD_PCT = 85.0
+
+# out_queue_drops/in_crc_errors are never exactly zero in normal operation
+# (background noise); flag only when the current window's total is this many
+# times the same-hour 7-day baseline median (not merely "nonzero").
+TRANSPORT_COUNTER_ANOMALY_MULTIPLIER = 3.0
+
+# --- M3-B follow-up: detect.py market-wide / generic degradation signals ---
+# A core-domain fault (e.g. AMF overload) shows up as the *same* per-site KPI
+# anomaly spread across most of the market rather than one ring -- confirmed
+# against real data (INC-1010, 19-Oct 08:30-09:00: rrc_setup_sr_pct anomalies
+# land on all 5 of 5 rings simultaneously). >=3 of the network's 5 rings
+# sharing anomalies at the same as_of is treated as "market-wide", not a
+# simple majority tuned to the observed 5/5 -- a documented judgment call.
+MARKET_WIDE_RING_THRESHOLD = 3
+
+# Generic throughput-degradation signal (catches HVAC/thermal throttling,
+# INC-1011, which has no availability/drop-rate symptom -- only a throughput
+# drop). 35% is a telecom rule-of-thumb floor for "materially degraded user
+# throughput", not tuned to INC-1011's observed ~40% drop.
+THP_DROP_RATIO = 0.35
+# "at comparable or lower load" guard: a throughput drop fully explained by
+# *higher* PRB utilisation (more users sharing the same capacity) is normal
+# capacity behaviour, not a fault. This many percentage points of PRB
+# headroom above the baseline still counts as "comparable" (noise
+# tolerance) -- a documented judgment call, not a sourced number.
+THP_LOAD_COMPARABLE_TOLERANCE_PCT = 5.0
+
+# Generic traffic-drop-with-alarm signal (catches antenna misalignment /
+# physical damage, INC-1005, whose ~55% volume drop is below the sleeping-
+# cell ratio's near-total-collapse threshold). 40% is a telecom rule-of-
+# thumb floor for "materially reduced traffic", not tuned to INC-1005's
+# observed ~55% drop.
+VOLUME_DROP_RATIO = 0.40
+# fm_alarms.probable_cause values confirmed (direct query against
+# nih_gold.fact_alarms) to represent a physical equipment/environment fault
+# -- VSWR ("transmitterFailure"), HVAC ("heatingVentCoolingSystemProblem"),
+# cabinet/radio temperature ("temperatureUnacceptable"), plus the existing
+# hardware-fault vocabulary from HARDWARE_ALARM_CAUSES. Distinct from
+# POWER_ALARM_CAUSES (mains/battery) and software/capacity causes.
+TRAFFIC_DROP_ALARM_CAUSES = HARDWARE_ALARM_CAUSES | frozenset(
+    {"heatingVentCoolingSystemProblem", "temperatureUnacceptable"}
+)

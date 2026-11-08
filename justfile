@@ -15,19 +15,19 @@ setup:
     cd backend && uv sync
     cd frontend && npm install
 
-# Lint backend + scripts/ (ruff, backend's config applied explicitly since
-# scripts/ sits outside backend/) and frontend (eslint).
+# Lint backend + scripts/ + tests/eval/ (ruff, backend's config applied
+# explicitly since they sit outside backend/) and frontend (eslint).
 lint:
-    cd backend && uv run ruff check --config pyproject.toml . ../scripts
+    cd backend && uv run ruff check --config pyproject.toml . ../scripts ../tests
     cd frontend && npm run lint
 
-# Auto-format backend code + scripts/ (ruff format).
+# Auto-format backend code + scripts/ + tests/eval/ (ruff format).
 format:
-    cd backend && uv run ruff format --config pyproject.toml . ../scripts
+    cd backend && uv run ruff format --config pyproject.toml . ../scripts ../tests
 
-# Type-check backend + scripts/ (mypy) and frontend (tsc via next build).
+# Type-check backend + scripts/ + tests/eval/ (mypy) and frontend (tsc via next build).
 typecheck:
-    cd backend && uv run mypy --config-file pyproject.toml src ../scripts
+    cd backend && uv run mypy --config-file pyproject.toml src ../scripts ../tests
     cd frontend && npx tsc --noEmit
 
 # Run backend unit tests (DuckDB + fixtures; excludes @pytest.mark.integration).
@@ -45,6 +45,12 @@ test-integration:
 # Requires the CD_Cluster OAuth profile to already be logged in.
 export-parquet:
     cd backend && uv run python ../scripts/export_gold_parquet.py
+
+# Score nih.tools.detect's anomaly/incident detection recall against the
+# ground-truth answer key (the only code path allowed to read
+# qih_telecom_synthetic_v1/eval/ -- see tests/eval/detection_report.py).
+detection-report:
+    cd backend && uv run python ../tests/eval/detection_report.py
 
 # Start the FastAPI backend with auto-reload.
 run-api:

@@ -130,6 +130,68 @@ def get_active_alarms(
     return ToolResult(evidence=[evidence])
 
 
+class GetCoreAlarmsArgs(BaseModel):
+    """Input schema for `get_core_alarms`."""
+
+    as_of: datetime
+
+
+def get_core_alarms(as_of: datetime, backend: DataBackend | None = None) -> ToolResult:
+    """Alarms currently active on core-domain network elements (`ne_type='CORE'`).
+
+    Core alarms (e.g. an AMF pool processing overload) have `site_id`/
+    `ring_id` both `NULL` -- they aren't scoped to any one site or ring, so
+    this never takes a `site_ids`/`ring_id` filter, unlike `get_active_alarms`.
+    Use to find a market-wide root cause once `detect.py`'s `group_incidents`
+    has flagged a market-wide candidate incident (anomalies spanning many
+    rings at once).
+
+    Args:
+        as_of: Replay clock, as a naive local datetime.
+        backend: Data backend to query. Defaults to `get_backend()`.
+
+    Returns:
+        A `ToolResult` with one `Evidence` of currently-active CORE alarms.
+    """
+    backend = backend or get_backend()
+    as_of_utc = asof.as_of_to_utc(as_of)
+    visibility = asof.alarms_filter(as_of_utc)
+
+    sql = f"""
+        SELECT {_ALARM_COLUMNS_SQL}
+        FROM {backend.table("fact_alarms")}
+        WHERE ne_type = 'CORE'
+          AND {visibility.where_sql}
+          AND (cleared_time_utc IS NULL OR cleared_time_utc > :as_of_utc)
+        ORDER BY perceived_severity, event_time_utc
+    """
+    try:
+        df = backend.query(sql, visibility.params)
+    except DataUnavailableError as exc:
+        return empty_result_with_warning(str(exc))
+
+    df = asof.mask_alarm_cleared_time(df, as_of_utc)
+
+    if df.empty:
+        return empty_result_with_warning(f"no active CORE alarms visible at {as_of}")
+
+    severity_counts = df["perceived_severity"].value_counts().to_dict()
+    summary = f"core: {len(df)} active alarm(s) ({severity_counts})"
+    evidence = make_evidence(
+        evidence_id=f"get_core_alarms:{as_of.isoformat()}",
+        tool_name="get_core_alarms",
+        title="Active core-domain alarms",
+        summary=summary,
+        df=df,
+        source_tables=["fact_alarms"],
+        as_of=as_of,
+    )
+    logger.info(
+        "get_core_alarms complete", extra={"as_of": as_of, "row_count": len(df)}
+    )
+    return ToolResult(evidence=[evidence])
+
+
 class AlarmStormSummaryArgs(BaseModel):
     """Input schema for `alarm_storm_summary`."""
 

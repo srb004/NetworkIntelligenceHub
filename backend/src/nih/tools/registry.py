@@ -17,17 +17,37 @@ Key domain notes:
     - Descriptions are written for the LLM that will read them when
       deciding which tool to call -- they state what evidence the tool
       returns and the scenario it is useful for, not just its signature.
+    - `ToolSpec.handler` is typed `Callable[..., Any]`, not
+      `Callable[..., ToolResult]` (M3-A's original typing): M3-B's
+      `detect_anomalies`/`group_incidents` are batch/analytical functions
+      returning typed lists (`list[Anomaly]`, `(list[CandidateIncident],
+      list[dict])`), not a single cited `Evidence` lookup -- forcing them
+      into `ToolResult` would mean inventing an artificial wrapper with no
+      real benefit. `run_query_template` (the 20 Qxx entries) still returns
+      `ToolResult`, as does every M3-A tool and `check_action`/`rank_actions`.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import partial
+from typing import Any
 
 from pydantic import BaseModel
 
-from nih.tools import alarms, changes, context, impact, network, topology, transport
-from nih.tools.evidence import ToolResult
+from nih.tools import (
+    actions,
+    alarms,
+    changes,
+    context,
+    detect,
+    impact,
+    network,
+    topology,
+    transport,
+)
+from nih.tools import query_library as qlib
 
 
 @dataclass(frozen=True)
@@ -37,7 +57,7 @@ class ToolSpec:
     name: str
     description: str
     args_model: type[BaseModel]
-    handler: Callable[..., ToolResult]
+    handler: Callable[..., Any]
 
 
 TOOL_REGISTRY: list[ToolSpec] = [
@@ -113,6 +133,18 @@ TOOL_REGISTRY: list[ToolSpec] = [
         ),
         args_model=alarms.GetActiveAlarmsArgs,
         handler=alarms.get_active_alarms,
+    ),
+    ToolSpec(
+        name="get_core_alarms",
+        description=(
+            "Alarms currently active on core-domain network elements "
+            "(AMF/MME pools etc.) -- these have no site/ring, unlike every "
+            "other alarm. Use once detect_anomalies/group_incidents flags a "
+            "market-wide candidate incident, to find the core-domain root "
+            "cause behind it."
+        ),
+        args_model=alarms.GetCoreAlarmsArgs,
+        handler=alarms.get_core_alarms,
     ),
     ToolSpec(
         name="alarm_storm_summary",
@@ -248,7 +280,70 @@ TOOL_REGISTRY: list[ToolSpec] = [
         args_model=impact.GetDispatchesArgs,
         handler=impact.get_dispatches,
     ),
+    ToolSpec(
+        name="check_action",
+        description=(
+            "Deterministically assesses whether a specific catalogued action "
+            "(e.g. ACT-STEER-01, ACT-CSR-RB-01) is eligible against specific "
+            "targets right now -- named precondition checks, not an opinion. "
+            "Use before recommending or rejecting any action; this is the "
+            "demo's core safety check (e.g. it is what rejects traffic "
+            "steering onto an already-defective ring)."
+        ),
+        args_model=actions.CheckActionArgs,
+        handler=actions.check_action,
+    ),
+    ToolSpec(
+        name="rank_actions",
+        description=(
+            "Lists and assesses every plausible candidate action for a "
+            "taxonomy L3 root-cause failure mode (e.g. 'Software defect - "
+            "QoS/queuing'), ordered by risk tier. Use once a root cause is "
+            "established, to see which responses are even eligible -- final "
+            "selection by severity is still the caller's judgment call."
+        ),
+        args_model=actions.RankActionsArgs,
+        handler=actions.rank_actions,
+    ),
+    ToolSpec(
+        name="detect_anomalies",
+        description=(
+            "Scans every site/cell/CSR for KPI readings outside their "
+            "healthy range (absolute thresholds plus a same-hour-of-day "
+            "7-day baseline), as of a point in time. Use to find where "
+            "something might be wrong before you know what to investigate."
+        ),
+        args_model=detect.DetectAnomaliesArgs,
+        handler=detect.detect_anomalies,
+    ),
+    ToolSpec(
+        name="group_incidents",
+        description=(
+            "Clusters a list of anomalies (from detect_anomalies) by ring "
+            "into candidate incidents, separating out 'high PRB alone, "
+            "nothing else wrong' as merely informational rather than a real "
+            "incident. Use right after detect_anomalies to turn raw signals "
+            "into something worth investigating."
+        ),
+        args_model=detect.GroupIncidentsArgs,
+        handler=detect.group_incidents,
+    ),
 ]
+
+# One ToolSpec per approved "Ask the Network" query template (Q01-Q20),
+# generated directly from query_library.yaml so this list can never drift
+# from the templates themselves.
+QUERY_TEMPLATE_TOOL_SPECS: list[ToolSpec] = [
+    ToolSpec(
+        name=template["id"],
+        description=f"{template['question']} {template['description']}".strip(),
+        args_model=qlib._args_model_for(template["id"]),
+        handler=partial(qlib.run_query_template, template["id"]),
+    )
+    for template in qlib.list_query_templates()
+]
+
+TOOL_REGISTRY = TOOL_REGISTRY + QUERY_TEMPLATE_TOOL_SPECS
 
 _TOOLS_BY_NAME = {spec.name: spec for spec in TOOL_REGISTRY}
 

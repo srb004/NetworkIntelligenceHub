@@ -1,4 +1,4 @@
-# Tools catalog (M3-A)
+# Tools catalog (M3-A + M3-B)
 
 Every function below lives in `backend/src/nih/tools/`, is registered in `nih.tools.registry`, takes
 an `as_of` (naive local datetime, except where noted) and a `backend: DataBackend | None = None`
@@ -61,6 +61,16 @@ Full leakage rules live in `nih.tools.asof`; see `docs/05_data_plan.md` for the 
 - **Purpose:** counts grouped by `(specific_problem, perceived_severity, maintenance_flag)` —
   distinguishes a real fault from noise.
 - **as_of rule:** same visibility filter as `get_active_alarms`, no active-only restriction.
+
+### `get_core_alarms(as_of, backend=None)`
+- **Purpose:** alarms on core-domain network elements (`ne_type='CORE'`, e.g. an AMF pool) —
+  these have `site_id`/`ring_id` both `NULL`, so unlike every other alarm tool this never takes a
+  site/ring filter. Use once `detect.py`'s `group_incidents` flags a `scope="market"` candidate
+  incident, to find the core-domain root cause behind it.
+- **as_of rule:** same visibility filter as `get_active_alarms`, unscoped.
+- **Sample (real data):** `get_core_alarms(2026-10-19 09:00)` → 1 active alarm, `AMF-POOL1-02`
+  "Processing overload" (confirmed the root cause behind INC-1010's market-wide RRC-setup-success
+  drop).
 
 ## changes.py — Change management & software state
 
@@ -153,8 +163,111 @@ Full leakage rules live in `nih.tools.asof`; see `docs/05_data_plan.md` for the 
   `arrived_ts_local > as_of`; `completed_ts_*`/`outcome`/`parts_replaced`/`tech_notes` masked if
   `completed_ts_local > as_of` (those fields are only known once work is actually completed).
 
+## query_library.py — "Ask the Network" (Q01-Q20)
+
+The **only** SQL surface the natural-language "Ask the Network" feature may run: 20 fixed templates
+(`tools/queries/query_library.yaml`), ported from `reference/query_library.csv` against gold/silver
+logical table names, each with a pydantic-validated typed param set (unknown/wrong-type params are
+rejected with a clear error) and the same `as_of`-safety rules as every M3-A tool (via a small
+dispatch table into `tools/asof.py`).
+
+### `run_query_template(query_id, params, as_of, backend=None) -> ToolResult`
+- **Purpose:** validate `params` against the named template's schema, bind, run through the read-only
+  guard, and return cited `Evidence` (`query_id` set on each item) plus a rendered summary.
+- **as_of rule:** per-template, declared in the YAML (`cell_pm`, `transport_pm`, `alarms`, `tickets`,
+  `changes`, `sw_history_h`, `weather_observed`, `care_contacts_event`, `dispatches_event`) — same
+  underlying `asof.py` functions as every M3-A tool, never a new rule.
+- **Sample (real data, hero `as_of`):** `Q01` (`build="7.5.0"`) → 14 CSRs; `Q04` (compare R3 vs R4) →
+  R3 loss ≫ R4; `Q13` (R3 ring members) → ≥12 R3 sites; `Q10` (`MKC021-AN` neighbours) → includes
+  `MKC025-AN`/`MKC027-AN` with backhaul util; `Q02` (R3 recent changes) → `CHG-1027-014` present,
+  `CHG-1030-E01`/`CHG-1031-E02` absent; `Q15` (17-Oct high-util rings) → max loss < 0.1%.
+
+### `list_query_templates() -> list[dict]`
+- **Purpose:** `id`/`question`/`description`/params for M5's router and M9's "Ask the Network" UI.
+- Each template is also registered individually in `nih.tools.registry` (`Q01`..`Q20`), generated
+  directly from the YAML so the registry can never drift from the approved template set.
+
+## actions.py — Action-precondition checker
+
+The demo's core safety story: whether a catalogued action (`reference/action_catalog.csv`) is
+eligible is a deterministic, named, testable check — never an LLM's opinion.
+
+### `check_action(action_id, targets, as_of, backend=None) -> ActionAssessment`
+- **Purpose:** runs the one `_check_<action_id>` function for `action_id` against `targets`
+  (`ActionTargets`: `cell_ids`/`site_ids`/`node_ids`/`link_ids`/`source_cell_id`), reusing M3-A tools
+  for every underlying fact (never duplicating their SQL). Returns `eligible`, every named
+  `PreconditionCheck` (`rule_text`, `observed_value`, `threshold`, `passed`, `evidence_id`),
+  `warnings`/`info` (non-blocking context), and the catalog's `risk_tier`/`approval_required`/
+  `blast_radius_limit`/`verification`/`rollback`.
+- **Rules implemented:** `ACT-STEER-01` (target-neighbour PRB < 70%, target-site backhaul < 60%, no
+  open transport alarm, blast radius ≤ 6 cells; always reports a ring/build-sharing `info` note),
+  `ACT-CSR-RB-01` (a closed prior build exists per target node, batch ≤ 12, a peak-hour `warning` if
+  `as_of` is in the 17-23h busy window **and** impact is still ongoing), `ACT-CSR-QOS-01` (every
+  target on build `7.5.0`, batch ≤ 12), `ACT-RAN-REVERT-01`, `ACT-GEN-01`, `ACT-PROV-TKT-01`,
+  `ACT-CELL-RST-01`, `ACT-DISPATCH-01`, `ACT-CORE-ESC-01`, `ACT-CAP-TEMP-01`, `ACT-MONITOR-01`
+  (always eligible, no checks — the harmless fallback).
+- **Sample (real data, RS-02, 30-Oct 21:15, steering `MKC021-AN`→`MKC025-AN`/`MKC027-AN`):** **not
+  eligible** — PRB 96.56% (fail, threshold 70%), backhaul 104.36% (fail, threshold 60%), 3 open
+  transport alarms (fail), blast radius 2/6 (pass); `info`: "shares ring: True, shares build: True".
+- **Sample (real data, hero `as_of`, 12 R3 CSRs):** `ACT-CSR-RB-01` eligible with a busy-hour warning
+  (impact ongoing in the 17-23h window); `ACT-CSR-QOS-01` eligible (all build `7.5.0`).
+
+### `rank_actions(root_cause_l3, targets, as_of, backend=None) -> list[ActionAssessment]`
+- **Purpose:** assesses every plausible candidate action for a taxonomy L3 failure mode (via a small,
+  ground-truth-derived `_L3_TO_CANDIDATE_ACTIONS` map), ordered `(not eligible, risk_tier)` ascending.
+- **Scope boundary:** ranks *eligible* candidates for a human/M5 arbiter — it does not itself decide
+  "monitor vs. roll back" by severity (two ground-truth incidents share the identical L3 "Software
+  defect - QoS/queuing" but different correct actions by severity; only a severity-aware caller can
+  resolve that).
+
+## detect.py — Anomaly / candidate-incident detection
+
+Turns raw KPI drift into something worth investigating, before a root cause is known.
+
+### `detect_anomalies(as_of, lookback_minutes=60, backend=None) -> list[Anomaly]`
+- **Purpose:** compares every site/cell/CSR's current KPIs against absolute health thresholds *and* a
+  same-hour-of-day 7-day baseline median (`PERCENTILE_CONT`, as_of-safe). Signals: session drop rate,
+  HO/RRC setup success, cell availability, high-PRB (`info` only), sleeping-cell volume ratio, UL
+  noise rise, transport loss (absolute `DEGRADED_LOSS_FLOOR_PCT`), queue drops/CRC errors (baseline-
+  relative, `info` only — see note below), link-down (critical, absolute), plus two **generic**
+  signals (not tied to one incident's exact symptom, so they catch a whole failure-mode family):
+  `thp_degradation_pct` (site-wide `dl_user_thp_mbps` drop ≥ `THP_DROP_RATIO` vs. baseline, *at
+  comparable-or-lower PRB load* — guards against a drop fully explained by more users sharing the
+  same capacity) and `traffic_drop_with_alarm` (cell volume drop ≥ `VOLUME_DROP_RATIO` vs. baseline,
+  co-occurring with an active physical equipment/environment alarm — VSWR, HVAC, temperature — on the
+  same site).
+- **Key finding:** `out_queue_drops`/`in_crc_errors` are never exactly zero in normal operation and
+  legitimately spike 3-20× baseline under heavy event load with **no** underlying fault (confirmed
+  against the 17-Oct "expected event load" scenario) — reported at `severity="info"`, never alone
+  sufficient to raise an incident, same rule as `high_prb`.
+- **as_of rule:** `cell_pm_filter`/`transport_pm_filter`, identical to every M3-A tool.
+
+### `group_incidents(anomalies, as_of, backend=None) -> (list[CandidateIncident], list[dict])`
+- **Purpose:** clusters anomalies by ring (resolving cell/site→ring via `dim_cell`/`dim_site`) into
+  candidate incidents; a ring whose anomalies are *all* `severity="info"` is reported as
+  `informational`, not an incident — "high PRB/queue-drops alone" must never look like a fault. If
+  real anomalies span `MARKET_WIDE_RING_THRESHOLD`+ distinct rings at the same `as_of` snapshot, every
+  ring-scoped incident is merged into one `scope="market"` candidate incident instead — a core-domain
+  fault (e.g. an AMF pool overload) shows up as the *same* KPI symptom spread across most of the
+  network, not a ring-local one — with any active CORE alarm (`alarms.get_core_alarms`) attached as
+  `core_evidence`.
+- **Sample (real data):** hero 19:15 → 1 critical incident, ring `R3`, sites `MKC021/022/027/028`,
+  top symptoms `loss_pct`/`sess_drop_rate_pct`; 17-Oct 21:00 → R3/R4 correctly `informational`
+  ("high PRB/queue-drops alone, no real-fault signal"); 9-Oct 09:00 → sleeping cell `MKC038-CL`
+  (ring `R4`, site `MKC038`); 6-Oct 11:00 → critical, ring `R5`, sites `MKC048/049/050`; 13-Oct
+  08:00 → warning, ring `R1`, sites `MKC001`-`005`, symptom `ho_sr_pct`; 4-Oct 17:00 → critical, site
+  `MKC006`; 19-Oct 08:45 → `scope="market"`, `rings=["R1","R2","R3","R4","R5"]`, `core_evidence`
+  citing the `AMF-POOL1-02` "Processing overload" alarm.
+
+`tests/eval/detection_report.py` (the only file allowed to read `qih_telecom_synthetic_v1/eval/`)
+scores this pair against all 15 ground-truth incidents (13/13 real-fault incidents detected, 2
+negative controls correctly produce no incident) — run via `just detection-report`.
+
 ## registry.py
 
 `list_tools()`/`get_tool(name)` expose every function above as a `ToolSpec(name, description,
 args_model, handler)` for M5's LangGraph/LangChain tool-calling — nothing here changes tool
-behaviour, it only describes what already exists.
+behaviour, it only describes what already exists. `ToolSpec.handler` is typed `Callable[..., Any]`
+(not `Callable[..., ToolResult]`) so `detect_anomalies`/`group_incidents`' typed-list returns don't
+need an artificial wrapper; every other tool, including the 20 query templates, still returns
+`ToolResult`.
