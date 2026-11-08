@@ -8,7 +8,7 @@ Claude Code updates the Status column when a milestone completes.
 | M0 | Context pack: CLAUDE.md, skills, docs, .gitignore | Plan | ✅ Done |
 | M1 | Repo foundation: structure, tooling, config, git init | Construct (setup) | ✅ Done |
 | M2 | Databricks data foundation: bronze → silver → gold + data-quality report | Analyze | ✅ Done |
-| M3 | Data access layer + as_of-safe agent tools (Databricks + DuckDB fallback) | Construct | ⏳ Next |
+| M3 | Data access layer + as_of-safe agent tools (Databricks + DuckDB fallback) | Construct | ⏳ In progress (M3-A ✅) |
 | M4 | Knowledge vault RAG | Construct | ☐ |
 | M5 | LangGraph multi-agent RCA + eval harness (RS-01..RS-07) | Construct | ☐ |
 | M6 | FastAPI backend: REST + SSE agent stream + replay clock + Power BI config | Construct | ☐ |
@@ -73,6 +73,34 @@ fallback was needed. M3 (as_of-safe agent tools) is next.
 - Typed tools (pydantic in/out), all with `as_of`, read-only, returning evidence with citations.
 - Query-library templates Q01–Q20 wrapped as safe parameterised tools.
 - Unit tests prove no post-as_of leakage and that the hero evidence is retrievable at 30 Oct 19:15.
+
+**M3-A ✅ (2026-11-08)** — `nih.data` (`base`/`databricks`/`duckdb_backend`/`factory`/`tables`/
+`dialect`/`cache`/`errors`) and `nih.tools` (`evidence`/`asof`/`network`/`transport`/`alarms`/
+`changes`/`topology`/`context`/`impact`/`registry`) built and tested end to end against the real
+`dbx_migration_poc` warehouse via the `CD_Cluster` OAuth profile (`databricks_sdk.core.Config`,
+no token in any file). Settings' `databricks_catalog` field was corrected from a stale schema-name
+default (`"nih_gold"`) to the real catalog (`dbx_migration_poc`); added `databricks_profile`/
+`databricks_warehouse_id` with http_path auto-derivation, and a `databricks-sdk` dependency. Read-
+only guard rejects anything but a single `SELECT`/`WITH`; `nih.data.tables.TABLE_MAP` has no
+`nih_eval` entry (tested two ways). Portable SQL: tool SQL writes one `:name`-parameterised string
+that works unchanged on Databricks SQL and DuckDB (`nih.data.dialect` rewrites `:name`→`$name` for
+DuckDB only); `INTERVAL` arithmetic and Spark-only `date()`/`hour()` are avoided entirely rather than
+adapted. `nih.tools.asof` centralises every leakage rule from `docs/05_data_plan.md` in one module —
+notably `pm_cell_15min` (not the gold `fact_cell_kpi_15m`, which drops `file_received_ts_local`)
+for the cell-PM late-arrival rule, and a work-notes trimmer that reconstructs each line's real
+calendar day from the ticket's creation date plus any explicit "Mon DD" rollover prefix the
+generator writes at midnight (confirmed against the real `TT-2600063` ticket), so a note written
+after midnight the next day is excluded even though its bare time looks early. `get_neighbors_with_
+headroom` directly evaluates all three `ACT-STEER-01` preconditions (neighbour PRB, serving CSR
+backhaul, open transport alarm) in one call. 113 tests green (`just test`), including 7 integration
+tests (`just test-integration`, real Databricks + a real `just export-parquet` DuckDB export) that
+reproduce every hero (INC-1016) leakage check named in the task brief and a DuckDB/Databricks parity
+check over the same 5 calls — all passing on the first real run. `scripts/export_gold_parquet.py`
+exports all 22 gold/silver/reference tables (1,591,534 rows) via DuckDB's own parquet writer (no new
+`pyarrow` dependency), with `inventory_transport_nodes` exported on an explicit column list excluding
+`sw_build_end_of_period`. Fixed a `.gitignore` gap found along the way: the `/data/` rule only
+matched a repo-root `data/`, not `backend/data/` (where `parquet_dir` actually resolves given `just`'s
+`cd backend && ...` convention) — widened to `data/` (any depth). M5 (LangGraph agents) is next.
 
 **M4 RAG** – vault chunked by heading, embedded, searchable; KI-7712 (KV-001) and KV-004 retrieved for the hero query.
 

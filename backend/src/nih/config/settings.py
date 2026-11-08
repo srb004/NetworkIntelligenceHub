@@ -21,14 +21,22 @@ from __future__ import annotations
 
 from enum import StrEnum
 from functools import lru_cache
+from pathlib import Path
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Replay default: the hero-incident (INC-1016) detection cutoff used across every
 # demo scenario unless a specific replay scenario overrides it. See
 # docs/01_plan.md and .claude/skills/verizon-rca-project-context/SKILL.md.
 DEFAULT_REPLAY_AS_OF = "2026-10-30T19:15:00"
+
+# Confirmed in databricks/databricks.yml: the Unity Catalog catalog shared
+# across LatentView POCs, and the serverless SQL warehouse used by agents /
+# Power BI from M3 onward.
+DEFAULT_DATABRICKS_CATALOG = "dbx_migration_poc"
+DEFAULT_DATABRICKS_WAREHOUSE_ID = "0419731c9b641b8d"
+DEFAULT_DATABRICKS_PROFILE = "CD_Cluster"
 
 
 class AppEnv(StrEnum):
@@ -92,15 +100,42 @@ class Settings(BaseSettings):
     )
     databricks_http_path: str | None = Field(
         default=None,
-        description="SQL warehouse HTTP path, e.g. /sql/1.0/warehouses/xxxx.",
+        description=(
+            "SQL warehouse HTTP path, e.g. /sql/1.0/warehouses/xxxx. Derived "
+            "automatically from databricks_warehouse_id when left unset."
+        ),
     )
     databricks_token: SecretStr | None = Field(
         default=None,
-        description="Databricks personal access token (secret; never logged).",
+        description=(
+            "Optional PAT fallback (secret; never logged). Prefer OAuth via "
+            "databricks_profile -- this is only used when explicitly set."
+        ),
     )
     databricks_catalog: str = Field(
-        default="nih_gold",
-        description="Unity Catalog catalog/schema the backend queries by default.",
+        default=DEFAULT_DATABRICKS_CATALOG,
+        description=(
+            "Unity Catalog CATALOG name (shared across LatentView POCs). "
+            "Per-area schema names (nih_gold, nih_silver, nih_reference) are "
+            "resolved separately in nih.data.tables; nih_eval must never be "
+            "reachable from this field or any tool."
+        ),
+    )
+    databricks_profile: str | None = Field(
+        default=DEFAULT_DATABRICKS_PROFILE,
+        description=(
+            "Databricks CLI OAuth profile name (~/.databrickscfg), used via "
+            "databricks_sdk.core.Config(profile=...) as the credentials "
+            "provider for databricks-sql-connector. Ignored when "
+            "databricks_token is set."
+        ),
+    )
+    databricks_warehouse_id: str | None = Field(
+        default=DEFAULT_DATABRICKS_WAREHOUSE_ID,
+        description=(
+            "SQL warehouse id. Used to derive databricks_http_path when that "
+            "field is not explicitly set."
+        ),
     )
 
     # --- LLM ---
@@ -147,6 +182,40 @@ class Settings(BaseSettings):
             "scenario-specific as_of is supplied."
         ),
     )
+
+    # --- Query cache (nih.data.cache) ---
+    query_cache_enabled: bool = Field(
+        default=True,
+        description="Enable the in-process LRU query cache. Disable in tests.",
+    )
+    query_cache_maxsize: int = Field(
+        default=256,
+        description="Maximum number of distinct (backend, sql, params) entries cached.",
+    )
+    query_cache_ttl_seconds: float = Field(
+        default=300.0,
+        description="Seconds before a cached query result is considered stale.",
+    )
+
+    # --- Offline DuckDB fallback ---
+    parquet_dir: Path = Field(
+        default=Path("data/parquet"),
+        description=(
+            "Root directory for DuckDBBackend's parquet views and "
+            "scripts/export_gold_parquet.py's output. Gitignored."
+        ),
+    )
+
+    @model_validator(mode="after")
+    def _derive_databricks_http_path(self) -> Settings:
+        """Derive `databricks_http_path` from `databricks_warehouse_id` if unset.
+
+        An explicitly configured `databricks_http_path` always wins -- this
+        only fills in the common case where only the warehouse id is given.
+        """
+        if self.databricks_http_path is None and self.databricks_warehouse_id:
+            self.databricks_http_path = f"/sql/1.0/warehouses/{self.databricks_warehouse_id}"
+        return self
 
 
 @lru_cache

@@ -51,3 +51,35 @@
 ## Key cross-cutting rules
 `as_of` filtering in every tool · UTC vs local normalisation · read-only SQL · eval schema isolated ·
 cached runs for demo · provider-swappable LLM.
+
+## Data layer (M3-A)
+
+`backend/src/nih/data/` is the only code that talks to Databricks/DuckDB. `base.py` defines the
+`DataBackend` protocol (`query(sql, params)`, `table(logical_name)`, `close()`) plus the
+`assert_read_only` guard every backend's `query()` runs first (single `SELECT`/`WITH` only).
+`tables.py` maps logical names (e.g. `"fact_alarms"`) to physical `(schema, table)` pairs — the one
+place that decides what exists; it has no `nih_eval` entry, enforced by a test that scans both the
+map and the module's own source text. `databricks.py` authenticates via the Databricks SDK's OAuth
+`Config(profile="CD_Cluster")` by default (an optional PAT fallback exists via `databricks_token`).
+`duckdb_backend.py` serves the same logical names from exported parquet views
+(`data/parquet/<schema>/<table>.parquet`, via `scripts/export_gold_parquet.py` / `just
+export-parquet`) or, for unit tests, directly from in-memory DataFrames
+(`DuckDBBackend.from_dataframes`). `dialect.py` is the one place that reconciles the two backends'
+bind-parameter syntax (`:name` vs DuckDB's `$name`) and builds portable `IN (...)` clauses; tool SQL
+never writes `INTERVAL` arithmetic (computed in Python instead) or Spark-only `date()`/`hour()`.
+`cache.py` is a hand-rolled LRU+TTL cache (`CachingBackend`) that `factory.get_backend()` wraps
+around either concrete backend when `Settings.query_cache_enabled` is true (off in tests).
+
+## Tools layer (M3-A)
+
+`backend/src/nih/tools/` is the **only** way the M5 agents see data. `evidence.py` defines the
+`Evidence`/`ToolResult` contract (every tool returns `ToolResult`, never raises for "no data" —
+`nih.data.errors.DataUnavailableError` is caught and converted to an empty result with a warning;
+`QueryNotAllowedError`/`LeakageGuardError` always propagate). `asof.py` is the single leakage-safety
+module every domain tool imports — one function per visibility rule in `docs/05_data_plan.md`'s
+table (SQL `WHERE`-fragment builders plus post-fetch pandas masking for ticket/change/dispatch
+future-field masking and work-note trimming) — no domain tool re-implements a rule locally. Seven
+domain modules (`network`, `transport`, `alarms`, `changes`, `topology`, `context`, `impact`) each
+expose typed, `as_of`-safe functions; `registry.py` lists every one as a `ToolSpec` (name,
+LLM-facing description, pydantic args model, handler) for M5's LangGraph/LangChain binding. Full
+tool-by-tool reference: `docs/tools_catalog.md`.

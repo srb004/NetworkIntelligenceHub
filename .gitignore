@@ -8,7 +8,12 @@ qih_telecom_synthetic_v1/
 !.env.example
 
 # ---- Data extracts / local DBs ----
-/data/
+# `**/data/parquet/` (not a bare `data/`, which would also match the
+# backend/src/nih/data/ *package*): scripts/export_gold_parquet.py and
+# DuckDBBackend resolve `parquet_dir` relative to CWD (backend/data/parquet/
+# in practice, since `just` recipes `cd backend` first), not only a
+# repo-root data/parquet/.
+**/data/parquet/
 *.duckdb
 *.parquet
 *.csv

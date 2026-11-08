@@ -15,23 +15,36 @@ setup:
     cd backend && uv sync
     cd frontend && npm install
 
-# Lint backend (ruff) and frontend (eslint).
+# Lint backend + scripts/ (ruff, backend's config applied explicitly since
+# scripts/ sits outside backend/) and frontend (eslint).
 lint:
-    cd backend && uv run ruff check .
+    cd backend && uv run ruff check --config pyproject.toml . ../scripts
     cd frontend && npm run lint
 
-# Auto-format backend code (ruff format).
+# Auto-format backend code + scripts/ (ruff format).
 format:
-    cd backend && uv run ruff format .
+    cd backend && uv run ruff format --config pyproject.toml . ../scripts
 
-# Type-check backend (mypy) and frontend (tsc via next build).
+# Type-check backend + scripts/ (mypy) and frontend (tsc via next build).
 typecheck:
-    cd backend && uv run mypy src
+    cd backend && uv run mypy --config-file pyproject.toml src ../scripts
     cd frontend && npx tsc --noEmit
 
-# Run backend tests.
+# Run backend unit tests (DuckDB + fixtures; excludes @pytest.mark.integration).
 test:
-    cd backend && uv run pytest
+    cd backend && uv run pytest -m "not integration"
+
+# Run backend integration tests (real Databricks via the CD_Cluster profile,
+# plus the DuckDB/Databricks parity check -- requires `just export-parquet`
+# to have been run first).
+test-integration:
+    cd backend && uv run pytest -m integration
+
+# Export every nih_gold/nih_silver/nih_reference table used by nih.tools to
+# local parquet (data/parquet/, gitignored) for the DuckDB offline backend.
+# Requires the CD_Cluster OAuth profile to already be logged in.
+export-parquet:
+    cd backend && uv run python ../scripts/export_gold_parquet.py
 
 # Start the FastAPI backend with auto-reload.
 run-api:
