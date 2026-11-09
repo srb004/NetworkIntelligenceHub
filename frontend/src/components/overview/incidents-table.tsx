@@ -12,6 +12,53 @@ function severityVariant(severity: CandidateIncident["severity"]) {
   return severity === "critical" ? "destructive" : "warning";
 }
 
+// Raw anomaly signal names (nih.tools.detect.Anomaly.signal) -> plain-English
+// symptom phrases, so the auto-built investigate question reads naturally.
+const SYMPTOM_LABEL: Record<string, string> = {
+  sess_drop_rate_pct: "session drops",
+  ho_sr_pct: "handover failures",
+  rrc_setup_sr_pct: "RRC setup failures",
+  cell_avail_pct: "cell availability drops",
+  high_prb: "high PRB utilization",
+  thp_degradation_pct: "throughput degradation",
+  sleeping_cell_volume_ratio: "sleeping cells",
+  ul_noise_rise_db: "uplink noise rise",
+  traffic_drop_with_alarm: "traffic drop",
+  loss_pct: "transport loss",
+  out_queue_drops: "queue drops",
+  in_crc_errors: "CRC errors",
+  link_down: "link down",
+};
+
+function symptomLabel(signal: string): string {
+  return SYMPTOM_LABEL[signal] ?? signal.replaceAll("_", " ");
+}
+
+/** First–last of a sorted site id range, e.g. ["MKC021","MKC022","MKC028"] -> "MKC021–MKC028". */
+function siteRangeLabel(siteIds: string[]): string {
+  if (siteIds.length === 0) return "the affected sites";
+  const sorted = [...siteIds].sort();
+  return sorted.length === 1 ? sorted[0] : `${sorted[0]}–${sorted[sorted.length - 1]}`;
+}
+
+/**
+ * Build a natural-language investigate question from a candidate incident,
+ * instead of pre-filling the internal `incident_id` (e.g. "CAND-R3-...")
+ * into the question box.
+ */
+function buildInvestigateQuestion(incident: CandidateIncident): string {
+  const scopeLabel =
+    incident.scope === "market"
+      ? `rings ${incident.rings.join(", ")}`
+      : `ring ${incident.ring_id ?? "unknown"}`;
+  const symptoms = incident.top_symptoms.map(symptomLabel).join(" and ") || "anomalies";
+  const sinceTime = incident.start_local.slice(11, 16);
+  return (
+    `Sites ${siteRangeLabel(incident.site_ids)} on ${scopeLabel} show ${symptoms} ` +
+    `since ${sinceTime}. What is the root cause and what should we do?`
+  );
+}
+
 export function IncidentsTable({ incidents }: { incidents: CandidateIncident[] }) {
   const router = useRouter();
 
@@ -50,7 +97,7 @@ export function IncidentsTable({ incidents }: { incidents: CandidateIncident[] }
                   onClick={() => {
                     const params = new URLSearchParams({
                       incident_id: incident.incident_id,
-                      question: `What is the root cause of ${incident.incident_id} and what should we do?`,
+                      question: buildInvestigateQuestion(incident),
                     });
                     router.push(`/rca?${params.toString()}`);
                   }}

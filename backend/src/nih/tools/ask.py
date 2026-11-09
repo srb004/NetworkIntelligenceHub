@@ -38,16 +38,31 @@ logger = logging.getLogger(__name__)
 _SYSTEM_PROMPT = """You are the query router for the Network Intelligence Hub's \
 "Ask the Network" feature. Pick exactly one approved query template id that best \
 answers the user's question, and typed parameter values for it. Never invent a \
-template id or a parameter name that isn't listed. If no template fits, pick the \
-closest one and explain the mismatch in `reasoning`."""
+template id or a parameter name that isn't listed. Every param value must be a \
+plain string; for a param whose type is 'list_str', join the values with commas \
+(e.g. '"sites": "MKC021,MKC022"'). If no template fits, pick the closest one and \
+explain the mismatch in `reasoning`."""
+
+
+class AskParam(BaseModel):
+    """One template parameter's name/value, as a flat string pair.
+
+    Azure's strict structured-output mode rejects a free-form `dict` field
+    (schema needs `additionalProperties: false`, which a dict can't express),
+    so the router returns a flat list of these instead of `dict[str, Any]`.
+    `_coerce_params` turns them back into typed args for `run_query_template`.
+    """
+
+    name: str = Field(description="One of the chosen template's approved param names.")
+    value: str = Field(description="The param's value, always as a string (see system prompt).")
 
 
 class AskDecision(BaseModel):
     """The router LLM's structured-output template choice."""
 
     query_id: str = Field(description="One of the approved template ids, e.g. 'Q01'.")
-    params: dict[str, Any] = Field(
-        default_factory=dict, description="Parameter name -> value for the chosen template."
+    params: list[AskParam] = Field(
+        default_factory=list, description="Parameter name/value pairs for the chosen template."
     )
     reasoning: str = Field(description="One sentence on why this template answers the question.")
 
@@ -79,6 +94,36 @@ def _build_prompt(question: str) -> list[SystemMessage | HumanMessage]:
     ]
 
 
+def _coerce_params(params: list[AskParam], template: dict[str, Any] | None) -> dict[str, Any]:
+    """Turn the router's flat name/value string pairs into args for `run_query_template`.
+
+    Only `list_str` params need any real work here (split on commas) --
+    every other type is handed to `run_query_template` as a plain string and
+    coerced/validated by its pydantic args model (lax int/float/datetime
+    coercion from a string is a normal, supported pydantic v2 behaviour).
+
+    Args:
+        params: The router's chosen `AskParam` list.
+        template: The chosen template's `list_query_templates()` entry, or
+            `None` if `query_id` didn't match a known template (then every
+            value passes through unchanged; `run_query_template` raises the
+            real "unknown template" error).
+
+    Returns:
+        Param name -> value, ready for `run_query_template`.
+    """
+    list_str_params = (
+        {p["name"] for p in template["params"] if p["type"] == "list_str"} if template else set()
+    )
+    coerced: dict[str, Any] = {}
+    for p in params:
+        if p.name in list_str_params:
+            coerced[p.name] = [v.strip() for v in p.value.split(",") if v.strip()]
+        else:
+            coerced[p.name] = p.value
+    return coerced
+
+
 def answer_question(
     question: str,
     as_of: datetime,
@@ -106,8 +151,11 @@ def answer_question(
     )
     logger.info("ask: router decision", extra={"query_id": decision.query_id, "question": question})
 
+    templates_by_id = {t["id"]: t for t in list_query_templates()}
+    params = _coerce_params(decision.params, templates_by_id.get(decision.query_id))
+
     try:
-        result: ToolResult = run_query_template(decision.query_id, decision.params, as_of, backend)
+        result: ToolResult = run_query_template(decision.query_id, params, as_of, backend)
     except (ValueError, KeyError) as exc:
         logger.warning(
             "ask: chosen template failed validation",
@@ -131,7 +179,6 @@ def answer_question(
         )
 
     evidence = result.evidence[0]
-    templates_by_id = {t["id"]: t for t in list_query_templates()}
     return AskAnswer(
         question=question,
         query_id=decision.query_id,

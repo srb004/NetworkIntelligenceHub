@@ -6,10 +6,19 @@
  * Loaded only via `next/dynamic(..., { ssr: false })` from site-map.tsx --
  * leaflet touches `window`/`document` at import time and cannot run during
  * server-side rendering.
+ *
+ * Two more guards on top of `ssr: false`, both needed to survive React 18
+ * StrictMode's dev-only double mount (and fast refresh) without Leaflet's
+ * "Map container is being reused by another instance": a `mounted` gate so
+ * `MapContainer` never renders before the first real commit, and a fresh
+ * `useId()`-derived `key` per mount so a remounted instance gets a brand
+ * new DOM node instead of one Leaflet already stamped (`_leaflet_id`) --
+ * reusing that node is exactly what throws.
  */
 
 import "leaflet/dist/leaflet.css";
 
+import { useEffect, useId, useState } from "react";
 import { CircleMarker, MapContainer, Popup, TileLayer } from "react-leaflet";
 
 import type { SitePoint } from "@/lib/types";
@@ -21,6 +30,14 @@ const HEALTH_COLOR: Record<SitePoint["health"], string> = {
 };
 
 export default function SiteMapLeaflet({ sites }: { sites: SitePoint[] }) {
+  const mapKey = useId();
+  const [mounted, setMounted] = useState(false);
+  useEffect(() => {
+    // One-time "we're past the first client commit" gate -- see module docstring.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setMounted(true);
+  }, []);
+
   const located = sites.filter(
     (s): s is SitePoint & { latitude: number; longitude: number } =>
       s.latitude !== null && s.longitude !== null,
@@ -33,8 +50,16 @@ export default function SiteMapLeaflet({ sites }: { sites: SitePoint[] }) {
         ]
       : [39.1, -84.5];
 
+  if (!mounted) {
+    return (
+      <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
+        Loading map…
+      </div>
+    );
+  }
+
   return (
-    <MapContainer center={center} zoom={11} className="h-full w-full rounded-lg">
+    <MapContainer key={mapKey} center={center} zoom={11} className="h-full w-full rounded-lg">
       <TileLayer
         attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
         url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"

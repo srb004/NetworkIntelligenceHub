@@ -33,7 +33,9 @@ def _fake_result() -> ToolResult:
 
 def test_post_ask_returns_table_and_summary(scripted_chat_model, monkeypatch) -> None:
     """A valid router decision runs and the route surfaces its table + summary."""
-    decision = AskDecision(query_id="Q01", params={"build": "7.5.0"}, reasoning="blast radius")
+    decision = AskDecision(
+        query_id="Q01", params=[{"name": "build", "value": "7.5.0"}], reasoning="blast radius"
+    )
     model = scripted_chat_model(structured_responses=[decision])
     monkeypatch.setattr(ask_module, "run_query_template", lambda *a, **k: _fake_result())
     main.app.dependency_overrides[get_default_chat_model] = lambda: model

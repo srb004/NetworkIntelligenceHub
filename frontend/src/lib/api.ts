@@ -16,6 +16,7 @@ import type {
   IncidentsResponse,
   OverviewResponse,
   PowerBIConfigResponse,
+  RCACachedRunsResponse,
   RCASaveResponse,
   ToolResult,
 } from "@/lib/types";
@@ -34,6 +35,19 @@ export class ApiError extends Error {
   }
 }
 
+/** Pull the real message out of a failed response's JSON `{"detail": "..."}` body. */
+async function _errorDetail(response: Response, fallback: string): Promise<string> {
+  try {
+    const body: unknown = await response.json();
+    if (body && typeof body === "object" && typeof (body as { detail?: unknown }).detail === "string") {
+      return (body as { detail: string }).detail;
+    }
+  } catch {
+    // Not JSON (or empty body) -- fall through to the generic message.
+  }
+  return fallback;
+}
+
 async function getJson<T>(path: string, params?: Record<string, string>): Promise<T> {
   const url = new URL(`${API_BASE_URL}${path}`);
   for (const [key, value] of Object.entries(params ?? {})) {
@@ -41,7 +55,8 @@ async function getJson<T>(path: string, params?: Record<string, string>): Promis
   }
   const response = await fetch(url, { cache: "no-store" });
   if (!response.ok) {
-    throw new ApiError(response.status, `GET ${path} failed: ${response.status}`);
+    const detail = await _errorDetail(response, `GET ${path} failed: ${response.status}`);
+    throw new ApiError(response.status, detail);
   }
   return response.json() as Promise<T>;
 }
@@ -53,8 +68,8 @@ async function postJson<T>(path: string, body: unknown): Promise<T> {
     body: JSON.stringify(body),
   });
   if (!response.ok) {
-    const detail = await response.text();
-    throw new ApiError(response.status, `POST ${path} failed: ${response.status} ${detail}`);
+    const detail = await _errorDetail(response, `POST ${path} failed: ${response.status}`);
+    throw new ApiError(response.status, detail);
   }
   return response.json() as Promise<T>;
 }
@@ -89,6 +104,10 @@ export function getPowerBIConfig(): Promise<PowerBIConfigResponse> {
 
 export function saveRcaRun(name: string): Promise<RCASaveResponse> {
   return postJson<RCASaveResponse>("/api/rca/save", { name });
+}
+
+export function getCachedRcaRuns(): Promise<RCACachedRunsResponse> {
+  return getJson<RCACachedRunsResponse>("/api/rca/cached");
 }
 
 /** The base URL other modules (SSE) need directly rather than through `fetch` wrappers. */

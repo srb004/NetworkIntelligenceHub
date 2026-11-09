@@ -14,6 +14,12 @@ Key domain notes:
       secrets (tokens, API keys) or Databricks/Power BI identifiers.
     - CORS is scoped to localhost:3000 (the Next.js dev server) only -- this
       is a local demo portal, not a public API.
+    - An unhandled exception (e.g. a bad LLM call) is raised past
+      `CORSMiddleware` straight to Starlette's outer `ServerErrorMiddleware`,
+      which builds its 500 response *outside* `CORSMiddleware` -- so without
+      `_ErrorCorsMiddleware` below, a backend bug reaches the browser with no
+      `Access-Control-Allow-Origin` header and shows only "Failed to fetch",
+      hiding the real error text.
 """
 
 from __future__ import annotations
@@ -23,7 +29,9 @@ from importlib.metadata import PackageNotFoundError, version
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from nih.api.routers import ask, clock, incidents, kb, overview, powerbi, rca
 from nih.config.logging import setup_logging
@@ -34,14 +42,61 @@ setup_logging(settings.log_level)
 
 logger = logging.getLogger(__name__)
 
+_ALLOWED_ORIGINS = {"http://localhost:3000"}
+
+
+class _ErrorCorsMiddleware:
+    """Guarantee every response -- including an unhandled 500 -- carries CORS headers.
+
+    Plain ASGI (not `BaseHTTPMiddleware`, which buffers/replays the response
+    body and would break `/api/rca/stream`'s SSE streaming): only intercepts
+    an exception that escapes before any response has started, so an
+    in-flight stream is never touched. Placed outside `CORSMiddleware` (added
+    after it below) so this still runs for exceptions `CORSMiddleware` itself
+    never gets a chance to see.
+    """
+
+    def __init__(self, app: ASGIApp) -> None:
+        self.app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        started = False
+
+        async def send_wrapper(message: Message) -> None:
+            nonlocal started
+            if message["type"] == "http.response.start":
+                started = True
+            await send(message)
+
+        try:
+            await self.app(scope, receive, send_wrapper)
+        except Exception as exc:  # noqa: BLE001 - last-resort boundary, re-surfaced as JSON
+            if started:
+                raise
+            logger.exception("unhandled API error", extra={"path": scope.get("path")})
+            origin = next(
+                (v.decode() for k, v in scope.get("headers", []) if k == b"origin"), None
+            )
+            headers = {}
+            if origin in _ALLOWED_ORIGINS:
+                headers = {"Access-Control-Allow-Origin": origin, "Vary": "Origin"}
+            response = JSONResponse(status_code=500, content={"detail": str(exc)}, headers=headers)
+            await response(scope, receive, send)
+
+
 app = FastAPI(title=settings.app_name)
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:3000"],
+    allow_origins=list(_ALLOWED_ORIGINS),
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(_ErrorCorsMiddleware)
 
 app.include_router(clock.router)
 app.include_router(overview.router)

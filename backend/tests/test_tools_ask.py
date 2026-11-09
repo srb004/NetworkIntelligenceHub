@@ -28,7 +28,9 @@ def _fake_result() -> ToolResult:
 
 def test_answer_question_runs_the_chosen_template(scripted_chat_model, monkeypatch) -> None:
     """A valid router decision runs its template and shapes a table + summary."""
-    decision = AskDecision(query_id="Q01", params={"build": "7.5.0"}, reasoning="blast radius")
+    decision = AskDecision(
+        query_id="Q01", params=[{"name": "build", "value": "7.5.0"}], reasoning="blast radius"
+    )
     model = scripted_chat_model(structured_responses=[decision])
     monkeypatch.setattr(ask_module, "run_query_template", lambda *a, **k: _fake_result())
 
@@ -45,7 +47,7 @@ def test_answer_question_degrades_on_invalid_template_choice(
     scripted_chat_model, monkeypatch
 ) -> None:
     """An invalid template/param choice returns a warning-only answer, never raises."""
-    decision = AskDecision(query_id="Q99", params={}, reasoning="bad guess")
+    decision = AskDecision(query_id="Q99", params=[], reasoning="bad guess")
     model = scripted_chat_model(structured_responses=[decision])
 
     def _raise(*_args: object, **_kwargs: object) -> ToolResult:

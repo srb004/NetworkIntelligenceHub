@@ -7,10 +7,12 @@ Where this sits in the flow:
 What it does:
     `POST /api/rca/stream` runs one real investigation, forwarding every
     `TraceEvent` the graph emits live, then a final `report` event.
-    `GET /api/rca/cached/{name}` replays a previously saved run's trace with
-    realistic inter-event timing -- no LLM call, safe for a live demo.
-    `POST /api/rca/save` writes the last completed `/stream` run to
-    `data/runs/<name>.json` under a short, memorable name (e.g. "hero").
+    `GET /api/rca/cached` lists every saved run's name (feeds the portal's
+    "play a saved run" dropdown). `GET /api/rca/cached/{name}` replays a
+    previously saved run's trace with realistic inter-event timing -- no LLM
+    call, safe for a live demo. `POST /api/rca/save` writes the last
+    completed `/stream` run to `data/runs/<name>.json` under a short,
+    memorable name (e.g. "hero").
 
 Key domain notes:
     - `stream_investigation`/`run_investigation` (nih.agents.graph) only
@@ -80,6 +82,12 @@ class RCASaveResponse(BaseModel):
 
     name: str
     path: str
+
+
+class RCACachedRunsResponse(BaseModel):
+    """Response body for `GET /api/rca/cached`: every saved run's name."""
+
+    names: list[str]
 
 
 def _resolve_incident(incident_id: str | None, as_of: datetime) -> IncidentRef | None:
@@ -200,6 +208,21 @@ async def stream_rca(payload: RCAStreamRequest) -> EventSourceResponse:
                 return
 
     return EventSourceResponse(event_generator())
+
+
+@router.get("/cached", response_model=RCACachedRunsResponse)
+async def list_cached_rca_runs() -> RCACachedRunsResponse:
+    """List every saved run's name, for the "play a saved run" dropdown.
+
+    Returns:
+        Names sorted alphabetically (empty if `data/runs/` has nothing saved
+        yet -- the UI disables "Play" and hints "Run an investigation, then
+        Save as demo run" in that case).
+    """
+    if not _RUNS_DIR.exists():
+        return RCACachedRunsResponse(names=[])
+    names = sorted(p.stem for p in _RUNS_DIR.glob("*.json"))
+    return RCACachedRunsResponse(names=names)
 
 
 @router.get("/cached/{name}")

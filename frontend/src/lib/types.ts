@@ -257,6 +257,11 @@ export interface RCASaveResponse {
   path: string;
 }
 
+/** `GET /api/rca/cached`: every saved run's name, for the "play a saved run" dropdown. */
+export interface RCACachedRunsResponse {
+  names: string[];
+}
+
 /** The `event: report` SSE payload: the report plus its full evidence store. */
 export interface RcaReportPayload {
   report: RCAReport | null;
