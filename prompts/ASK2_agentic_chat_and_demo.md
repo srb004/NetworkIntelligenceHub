@@ -39,5 +39,13 @@ and R2" → Q04, no rows (the template only fits the venue/evening case). One te
    `just save-demo-runs`, `just run-api`/`run-web`, Power BI signed in). Update `README.md` quick start and `docs/03_milestones.md`
    (M6–M10 ✅; M8 = manual Power BI via secure-embed URL in `NIH_POWERBI_EMBED_URL`).
 
+## Part 3 – Two small report polish items (seen in the latest UI test)
+1. **Citations:** report text currently shows raw evidence keys inline (e.g. `get_neighbors_with_headroom:MKC021:2026-10-30T21:15:00`).
+   Render citations as small numbered chips `[E1]`, `[E2]`… that scroll to or highlight the matching card in the Evidence tab (tooltip =
+   evidence title). Do this in the frontend renderer (and/or ask the report writer to emit `[evidence_id]` markers), never by dropping
+   citations.
+2. The "Save as demo run" field defaults to `hero` → default it to a slug of the demo moment (e.g. `concert-night`). When the clock is on the
+   "Steering decision" preset, pre-fill the question "Should we apply traffic steering from the most degraded Riverside site?".
+
 `just lint`, `just typecheck`, `just test`, `npm run lint`, `npm run build`. Commit `feat: agentic ask + demo readiness` (no push) without asking.
 Reply in ≤ 8 lines with the 6 manual Ask results (one line each). Stop.

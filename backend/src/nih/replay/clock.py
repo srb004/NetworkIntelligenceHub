@@ -33,6 +33,7 @@ class DemoMoment(BaseModel):
     label: str
     as_of: datetime
     description: str
+    question: str | None = None
 
 
 # Hand-curated from docs/04_demo_storyline.md's storyline table -- every
@@ -81,6 +82,7 @@ DEMO_MOMENTS: tuple[DemoMoment, ...] = (
             "candidate neighbour cells share the same defective ring -- and recommends "
             "a rollback or QoS workaround instead, pending transport engineer sign-off."
         ),
+        question="Should we apply traffic steering from the most degraded Riverside site?",
     ),
 )
 

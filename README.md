@@ -63,16 +63,24 @@ Prerequisites: Python 3.11+, [`uv`](https://docs.astral.sh/uv/), Node.js 20+,
 `make` isn't available on the primary dev machine).
 
 ```bash
-just setup       # install backend + frontend dependencies
-just lint        # ruff (backend) + eslint (frontend)
-just typecheck   # mypy (backend) + tsc (frontend)
-just test        # backend pytest suite
-just run-api     # FastAPI dev server -> GET http://127.0.0.1:8000/health
-just run-web     # Next.js dev server -> http://localhost:3000
+just setup           # install backend + frontend dependencies
+just lint            # ruff (backend) + eslint (frontend)
+just typecheck       # mypy (backend) + tsc (frontend)
+just test            # backend pytest suite
+just export-parquet  # refresh the DuckDB offline fallback from Databricks (needs CD_Cluster OAuth)
+just build-kb        # refresh the knowledge-vault RAG index
+just save-demo-runs  # regenerate the 3 canonical saved demo runs (see docs/demo_runbook.md)
+just run-api         # FastAPI dev server -> GET http://127.0.0.1:8000/health
+just run-web         # Next.js dev server -> http://localhost:3000
 ```
 
 Copy `.env.example` to `.env` and fill in real values before connecting to Databricks, an LLM
-provider, or Power BI. Never commit `.env`.
+provider, or Power BI. Never commit `.env`. Set `NIH_POWERBI_EMBED_URL` to the PPU secure-embed
+URL to see real BI Dashboards content; leave it unset to see a friendly setup-note fallback
+instead.
+
+For a live demo, see `docs/demo_runbook.md` for the full pre-demo checklist and click-by-click
+script.
 
 ## Project status
 

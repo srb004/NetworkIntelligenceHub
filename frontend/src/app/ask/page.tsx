@@ -1,33 +1,105 @@
 "use client";
 
 /**
- * Ask the Network: chat-style natural-language queries over the approved
- * query-library templates (Q01-Q20).
+ * Ask the Network: a small tool-calling agent that answers free-text
+ * network questions by reaching for any read-only KPI/transport/alarm/
+ * change/topology/event/weather/power/ticket/care/detection/knowledge tool
+ * (including the Q01-Q20 query-library templates), with up to 6 tool calls.
  *
- * Data source: POST /api/ask (src/hooks/use-ask.ts), driven by the shared
- * replay clock (src/lib/replay-clock-provider.tsx).
+ * Data source: POST /api/ask/stream (src/hooks/use-ask-stream.ts), an SSE
+ * stream of live tool-call trace events ending in a final structured
+ * answer, driven by the shared replay clock
+ * (src/lib/replay-clock-provider.tsx). Conversation memory (last 6 turns)
+ * is resent with each new question so follow-ups like "and for R4?" work.
  */
 
-import { Loader2, SendHorizonal } from "lucide-react";
+import { ChevronDown, ChevronUp, Loader2, SendHorizonal } from "lucide-react";
 import { useState } from "react";
 
+import { CollapsibleTable } from "@/components/ask/collapsible-table";
+import { FollowUpChips } from "@/components/ask/follow-up-chips";
+import { ToolCallChips } from "@/components/ask/tool-call-chips";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { useAsk } from "@/hooks/use-ask";
+import { useAskStream, type AskTurn } from "@/hooks/use-ask-stream";
+import { renderMinimalMarkdown } from "@/lib/minimal-markdown";
 import { useReplayClock } from "@/lib/replay-clock-provider";
+
+function TurnTraceToggle({ turn }: { turn: AskTurn }) {
+  const [open, setOpen] = useState(false);
+  if (turn.trace.length === 0) return null;
+
+  const toolCallCount = turn.trace.filter((e) => e.kind === "tool_call").length;
+  return (
+    <div className="flex flex-col gap-1.5">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        className="flex w-fit cursor-pointer items-center gap-1 text-xs text-muted-foreground hover:underline"
+      >
+        {open ? <ChevronUp className="size-3" /> : <ChevronDown className="size-3" />}
+        {open ? "Hide reasoning" : `Show reasoning (${toolCallCount} tool call${toolCallCount === 1 ? "" : "s"})`}
+      </button>
+      {open && <ToolCallChips trace={turn.trace} />}
+    </div>
+  );
+}
+
+function AnswerCard({ turn, onPickFollowUp }: { turn: AskTurn; onPickFollowUp: (q: string) => void }) {
+  const final = turn.final;
+  if (!final) return null;
+
+  return (
+    <Card>
+      <CardContent className="flex flex-col gap-3 py-3">
+        <div className="text-sm">{renderMinimalMarkdown(final.answer)}</div>
+
+        {final.suggest_rca && (
+          <p className="rounded-md border border-primary/30 bg-primary/5 px-2 py-1.5 text-xs text-foreground">
+            {final.rca_suggestion_reason ?? "This looks like a full root-cause question."} Consider opening
+            Root Cause AI for a complete investigation.
+          </p>
+        )}
+
+        {final.tables.map((table) => (
+          <CollapsibleTable key={table.evidence_id} table={table} />
+        ))}
+
+        {final.tools_used.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-xs text-muted-foreground">Tools used:</span>
+            {final.tools_used.map((name) => (
+              <Badge key={name} variant="outline">
+                {name}
+              </Badge>
+            ))}
+          </div>
+        )}
+
+        {final.warnings.length > 0 && (
+          <p className="text-xs text-warning">{final.warnings.join(" ")}</p>
+        )}
+
+        <TurnTraceToggle turn={turn} />
+
+        <FollowUpChips questions={final.follow_up_questions} onPick={onPickFollowUp} />
+      </CardContent>
+    </Card>
+  );
+}
 
 export default function AskTheNetworkPage() {
   const { asOf } = useReplayClock();
-  const { turns, ask, isLoading } = useAsk(asOf);
+  const { turns, ask, isThinking } = useAskStream();
   const [draft, setDraft] = useState("");
 
-  const submit = () => {
-    const question = draft.trim();
-    if (!question) return;
+  const submit = (question?: string) => {
+    const text = (question ?? draft).trim();
+    if (!text || !asOf || isThinking) return;
     setDraft("");
-    void ask(question);
+    void ask(text, asOf);
   };
 
   return (
@@ -39,64 +111,31 @@ export default function AskTheNetworkPage() {
           </p>
         )}
         <div className="flex flex-col gap-4">
-          {turns.map((turn, idx) => (
-            <div key={idx} className="flex flex-col gap-2">
+          {turns.map((turn) => (
+            <div key={turn.id} className="flex flex-col gap-2">
               <div className="self-end rounded-xl bg-primary px-3 py-2 text-sm text-primary-foreground">
                 {turn.question}
               </div>
-              {turn.error && (
+
+              {turn.status === "thinking" && (
+                <Card>
+                  <CardContent className="flex flex-col gap-2 py-3">
+                    <p className="flex items-center gap-2 text-sm text-muted-foreground">
+                      <Loader2 className="size-3.5 animate-spin" />
+                      Thinking…
+                    </p>
+                    <ToolCallChips trace={turn.trace} />
+                  </CardContent>
+                </Card>
+              )}
+
+              {turn.status === "error" && (
                 <Card className="border-destructive/30 bg-destructive/5">
                   <CardContent className="py-3 text-sm text-destructive">{turn.error}</CardContent>
                 </Card>
               )}
-              {turn.answer && (
-                <Card>
-                  <CardContent className="flex flex-col gap-2 py-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <p className="text-sm">{turn.answer.summary}</p>
-                      {turn.answer.query_id && (
-                        <Badge variant="outline">{turn.answer.query_id}</Badge>
-                      )}
-                    </div>
-                    {turn.answer.template_question && (
-                      <p className="text-xs text-muted-foreground">
-                        Template: {turn.answer.template_question}
-                      </p>
-                    )}
-                    {turn.answer.rows.length > 0 && (
-                      <div className="overflow-x-auto rounded-md border border-border">
-                        <table className="w-full text-left text-xs">
-                          <thead>
-                            <tr className="border-b border-border bg-muted/50">
-                              {turn.answer.columns.map((col) => (
-                                <th key={col} className="px-2 py-1 font-medium whitespace-nowrap">
-                                  {col}
-                                </th>
-                              ))}
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {turn.answer.rows.map((row, rowIdx) => (
-                              <tr key={rowIdx} className="border-b border-border/60 last:border-0">
-                                {turn.answer!.columns.map((col) => (
-                                  <td key={col} className="px-2 py-1 whitespace-nowrap">
-                                    {String(row[col] ?? "—")}
-                                  </td>
-                                ))}
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
-                      </div>
-                    )}
-                    {turn.answer.warnings.length > 0 && (
-                      <p className="text-xs text-warning">
-                        {turn.answer.warnings.join(" ")}
-                      </p>
-                    )}
-                  </CardContent>
-                </Card>
-              )}
+
+              {turn.status === "done" && <AnswerCard turn={turn} onPickFollowUp={submit} />}
             </div>
           ))}
         </div>
@@ -110,10 +149,10 @@ export default function AskTheNetworkPage() {
             if (e.key === "Enter") submit();
           }}
           placeholder="Ask the network…"
-          disabled={!asOf}
+          disabled={!asOf || isThinking}
         />
-        <Button onClick={submit} disabled={!asOf || isLoading}>
-          {isLoading ? (
+        <Button onClick={() => submit()} disabled={!asOf || isThinking}>
+          {isThinking ? (
             <Loader2 className="size-4 animate-spin" />
           ) : (
             <SendHorizonal className="size-4" />

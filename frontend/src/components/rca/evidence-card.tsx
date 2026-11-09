@@ -6,6 +6,7 @@ import { useState } from "react";
 
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { cn } from "@/lib/utils";
 import type { Evidence, EvidenceRow, Verdict } from "@/lib/types";
 
 const VERDICT_VARIANT: Record<Verdict, "success" | "destructive" | "secondary"> = {
@@ -17,23 +18,33 @@ const VERDICT_VARIANT: Record<Verdict, "success" | "destructive" | "secondary"> 
 interface EvidenceCardProps {
   row: EvidenceRow;
   evidence?: Evidence;
+  /** This card's E1/E2/... number, matching the "Ruled out" tab's citation chips. */
+  ordinal?: number;
+  /** Briefly highlighted after a citation chip scrolls here. */
+  isHighlighted?: boolean;
 }
 
-export function EvidenceCard({ row, evidence }: EvidenceCardProps) {
+export function EvidenceCard({ row, evidence, ordinal, isHighlighted }: EvidenceCardProps) {
   const [expanded, setExpanded] = useState(false);
   const previewRows = evidence?.rows.slice(0, 3) ?? [];
   const columns = evidence?.columns ?? [];
 
   return (
-    <Card>
+    <Card
+      id={`evidence-${row.evidence_id}`}
+      className={cn(isHighlighted && "ring-2 ring-primary transition-shadow")}
+    >
       <CardHeader className="flex-row items-start justify-between space-y-0">
         <div>
           <CardTitle className="text-sm text-foreground">{row.title}</CardTitle>
           <p className="mt-1 text-xs text-muted-foreground">{row.tool_name}</p>
         </div>
-        {row.verdict && (
-          <Badge variant={VERDICT_VARIANT[row.verdict]}>{row.verdict}</Badge>
-        )}
+        <div className="flex items-center gap-1.5">
+          {!!ordinal && <Badge variant="secondary">E{ordinal}</Badge>}
+          {row.verdict && (
+            <Badge variant={VERDICT_VARIANT[row.verdict]}>{row.verdict}</Badge>
+          )}
+        </div>
       </CardHeader>
       <CardContent className="flex flex-col gap-2 text-sm">
         <p>{row.summary}</p>

@@ -10,8 +10,9 @@ What it does:
     health check.
 
 Key domain notes:
-    - /health reports app name, environment, and data backend only -- never
-      secrets (tokens, API keys) or Databricks/Power BI identifiers.
+    - /health reports app name, environment, data backend, and a bare
+      `llm_reachable` boolean (ASK2) only -- never secrets (tokens, API
+      keys), provider error text, or Databricks/Power BI identifiers.
     - CORS is scoped to localhost:3000 (the Next.js dev server) only -- this
       is a local demo portal, not a public API.
     - An unhandled exception (e.g. a bad LLM call) is raised past
@@ -36,6 +37,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 from nih.api.routers import ask, clock, incidents, kb, overview, powerbi, rca
 from nih.config.logging import setup_logging
 from nih.config.settings import get_settings
+from nih.llm.factory import check_llm_reachable
 
 settings = get_settings()
 setup_logging(settings.log_level)
@@ -78,9 +80,7 @@ class _ErrorCorsMiddleware:
             if started:
                 raise
             logger.exception("unhandled API error", extra={"path": scope.get("path")})
-            origin = next(
-                (v.decode() for k, v in scope.get("headers", []) if k == b"origin"), None
-            )
+            origin = next((v.decode() for k, v in scope.get("headers", []) if k == b"origin"), None)
             headers = {}
             if origin in _ALLOWED_ORIGINS:
                 headers = {"Access-Control-Allow-Origin": origin, "Vary": "Origin"}
@@ -129,19 +129,28 @@ class HealthResponse(BaseModel):
     app_env: str
     data_backend: str
     version: str
+    llm_reachable: bool
 
 
 @app.get("/health", response_model=HealthResponse)
-def health() -> HealthResponse:
-    """Report service liveness and non-secret configuration.
+async def health() -> HealthResponse:
+    """Report service liveness, non-secret configuration, and LLM reachability.
+
+    `llm_reachable` lets the portal show an honest "Offline -- replay mode"
+    badge (ASK2) -- saved-run replay and BM25-only knowledge search both work
+    regardless of this value, since neither calls the chat model.
 
     Returns:
-        The current app name, environment, data backend, and package version.
+        The current app name, environment, data backend, package version,
+        and whether the configured LLM provider answered a cheap
+        reachability probe.
     """
     logger.info("health check requested")
+    llm_reachable = await check_llm_reachable(settings)
     return HealthResponse(
         app_name=settings.app_name,
         app_env=settings.app_env.value,
         data_backend=settings.data_backend.value,
         version=_package_version(),
+        llm_reachable=llm_reachable,
     )

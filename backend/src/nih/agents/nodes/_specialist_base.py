@@ -33,6 +33,7 @@ from pydantic import BaseModel, Field
 
 from nih.agents.llm_usage import invoke_structured_tracked, invoke_tracked
 from nih.agents.state import Finding, InvestigationState, TraceEvent, UsageRecord
+from nih.agents.tool_result_rendering import _tool_message_summary
 from nih.agents.tooling import ToolBudgetExceededError, bind_tools_for
 from nih.agents.trace import append_trace
 from nih.llm.factory import get_chat_model
@@ -87,48 +88,6 @@ def _build_context_message(state: InvestigationState) -> str:
     else:
         lines.append("No candidate incident was detected; investigate from the question alone.")
     return "\n".join(lines)
-
-
-# How many individual rows of an Evidence's data to show the model per tool
-# result, and how long each rendered row line may be -- a count/summary alone
-# (e.g. "16 changes") isn't enough for a specialist to name the *specific*
-# suspect record (a change's summary/build, a specific alarm's probable
-# cause); row-level detail is what citation and real reasoning need, capped
-# so an alarm-heavy result (dozens of rows) doesn't flood the transcript.
-_MAX_ROWS_SHOWN_PER_EVIDENCE = 8
-_MAX_ROW_TEXT_LENGTH = 220
-
-
-def _render_row(row: dict[str, object]) -> str:
-    """Render one evidence row as a compact `key=value, ...` line, truncated if long."""
-    text = ", ".join(f"{k}={v}" for k, v in row.items())
-    return text if len(text) <= _MAX_ROW_TEXT_LENGTH else f"{text[:_MAX_ROW_TEXT_LENGTH]}..."
-
-
-def _tool_message_summary(result: object) -> str:
-    """A compact text summary of a tool result, for the Phase-1 transcript.
-
-    Specialists reason over this text, not the raw `ToolResult` object.
-    Includes each evidence item's `title`/`summary` (the aggregate numbers)
-    AND a sample of its individual `rows` (the specific records a specialist
-    needs to name a suspect change/alarm/build, not just a count of them).
-    """
-    evidence = getattr(result, "evidence", None)
-    warnings = getattr(result, "warnings", None)
-    if evidence is not None:
-        lines: list[str] = []
-        for e in evidence:
-            lines.append(f"- [{e.evidence_id}] {e.title}: {e.summary}")
-            shown = e.rows[:_MAX_ROWS_SHOWN_PER_EVIDENCE]
-            for row in shown:
-                lines.append(f"    row: {_render_row(row)}")
-            remaining = e.row_count - len(shown)
-            if remaining > 0:
-                lines.append(f"    ... ({remaining} more row(s) not shown)")
-        if warnings:
-            lines.extend(f"(warning: {w})" for w in warnings)
-        return "\n".join(lines) if lines else "no evidence returned"
-    return str(result)
 
 
 def run_specialist(

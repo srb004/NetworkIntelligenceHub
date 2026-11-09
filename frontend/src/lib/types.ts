@@ -47,6 +47,7 @@ export interface DemoMoment {
   label: string;
   as_of: string;
   description: string;
+  question: string | null;
 }
 
 export interface ClockResponse {
@@ -283,20 +284,46 @@ export interface RcaReportPayload {
   evidence: Record<string, Evidence>;
 }
 
-// --- POST /api/ask (nih.tools.ask) ---
+// --- POST /api/ask/stream (nih.agents.ask_agent) ---
 
-export interface AskAnswer {
-  question: string;
-  query_id: string | null;
-  template_question: string | null;
-  summary: string;
+export interface AskTable {
+  evidence_id: string;
+  title: string;
+  tool_name: string;
   columns: string[];
   rows: Record<string, unknown>[];
+}
+
+/** The `event: answer` SSE payload: the ask agent's final structured answer. */
+export interface AskAgentAnswer {
+  question: string;
+  answer: string;
+  tables: AskTable[];
+  tools_used: string[];
+  follow_up_questions: string[];
+  suggest_rca: boolean;
+  rca_suggestion_reason: string | null;
   warnings: string[];
+}
+
+/** One prior turn, resent to `POST /api/ask/stream` for conversation memory. */
+export interface AskChatTurn {
+  question: string;
+  answer: string;
 }
 
 // --- GET /api/powerbi/config ---
 
 export interface PowerBIConfigResponse {
   embed_url: string | null;
+}
+
+// --- GET /health ---
+
+export interface HealthResponse {
+  app_name: string;
+  app_env: string;
+  data_backend: string;
+  version: string;
+  llm_reachable: boolean;
 }

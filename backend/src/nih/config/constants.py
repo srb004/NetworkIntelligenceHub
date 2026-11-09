@@ -199,6 +199,11 @@ LLM_MAX_RETRIES = 3
 LLM_TIMEOUT_SECONDS = 60.0
 EMBEDDING_MAX_RETRIES = 3
 EMBEDDING_TIMEOUT_SECONDS = 30.0
+# Deliberately much shorter than LLM_TIMEOUT_SECONDS (used for real generation
+# calls): GET /health is polled by the UI and must stay fast even when the
+# provider is unreachable, so a slow/hanging health check doesn't itself
+# make the portal feel broken.
+HEALTH_CHECK_TIMEOUT_SECONDS = 3.0
 # Azure OpenAI embeddings endpoint request batch size -- small because the
 # whole corpus is ~1.5k words / a few dozen chunks (M4 task spec).
 EMBEDDING_BATCH_SIZE = 16

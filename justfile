@@ -70,6 +70,19 @@ detection-report:
 rca question as_of="2026-10-30 19:15":
     cd backend && uv run python ../scripts/run_rca.py --question "{{question}}" --as-of "{{as_of}}"
 
+# Regenerate the 3 canonical saved demo runs (concert-night, steering-decision,
+# early-warning) by calling scripts/run_rca.py directly -- no running API
+# needed. Overwrites any existing files of the same name under
+# backend/data/runs/. Run before a live demo (see docs/demo_runbook.md).
+# Note: the "early-warning" save name intentionally does not match the
+# replay clock's "early-signal" preset key (backend/src/nih/replay/clock.py)
+# -- "early-warning" is the demo-facing name only, left that way so the
+# existing, working clock preset is never touched.
+save-demo-runs:
+    cd backend && uv run python ../scripts/run_rca.py --question "Riverside cluster is degrading during the concert. What is the root cause and what should we do?" --as-of "2026-10-30 19:15" --save-as "concert-night"
+    cd backend && uv run python ../scripts/run_rca.py --question "Should we apply traffic steering from the most degraded Riverside site?" --as-of "2026-10-30 21:15" --save-as "steering-decision"
+    cd backend && uv run python ../scripts/run_rca.py --question "Care reports buffering near Riverside East. Anything real?" --as-of "2026-10-28 21:30" --save-as "early-warning"
+
 # Score the RCA agent graph against RS-01..RS-07: `just eval --runs 3
 # --scenarios RS-01,RS-02`. Requires NIH_DATA_BACKEND=duckdb and a prior
 # `just export-parquet`. Writes docs/eval/eval_report_<date>.md (committed)

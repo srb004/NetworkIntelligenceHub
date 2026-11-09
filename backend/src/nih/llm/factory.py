@@ -2,14 +2,18 @@
 
 Where this sits in the flow:
     nih.config.settings (llm_provider, azure_openai_*) -> [this module] ->
-    nih.rag.retriever (get_embedder, M4) and nih.agents (get_chat_model, M5).
+    nih.rag.retriever (get_embedder, M4), nih.agents (get_chat_model, M5),
+    and nih.api.main (check_llm_reachable, GET /health, ASK2).
 
 What it does:
-    `get_chat_model()` and `get_embedder()` are the only two functions in the
-    codebase that branch on `LLMProvider`. Everything downstream depends on a
-    LangChain `BaseChatModel` or the small `Embedder` protocol, never on
-    `AzureChatOpenAI`/`ChatOpenAI`/`AzureOpenAIEmbeddings`/`OpenAIEmbeddings`
-    directly -- swapping provider is a `Settings` change only.
+    `get_chat_model()` and `get_embedder()` are the two functions that branch
+    on `LLMProvider` to build a real LangChain client -- everything
+    downstream depends on a `BaseChatModel` or the small `Embedder`
+    protocol, never on `AzureChatOpenAI`/`ChatOpenAI`/`AzureOpenAIEmbeddings`/
+    `OpenAIEmbeddings` directly, so swapping provider is a `Settings` change
+    only. `check_llm_reachable()` is a third, unrelated function: a cheap,
+    zero-token reachability probe for `GET /health` (never performs a chat
+    completion, never leaks provider error text).
 
 Key domain notes:
     - On Azure, the *deployment name* (azure_openai_chat_deployment /
@@ -28,6 +32,7 @@ Key domain notes:
 
 from __future__ import annotations
 
+import logging
 from typing import Protocol
 
 from langchain_openai import (
@@ -36,14 +41,18 @@ from langchain_openai import (
     ChatOpenAI,
     OpenAIEmbeddings,
 )
+from openai import AsyncAzureOpenAI, AsyncOpenAI
 
 from nih.config.constants import (
     EMBEDDING_MAX_RETRIES,
     EMBEDDING_TIMEOUT_SECONDS,
+    HEALTH_CHECK_TIMEOUT_SECONDS,
     LLM_MAX_RETRIES,
     LLM_TIMEOUT_SECONDS,
 )
 from nih.config.settings import LLMProvider, Settings, get_settings
+
+logger = logging.getLogger(__name__)
 
 
 class Embedder(Protocol):
@@ -136,3 +145,50 @@ def get_embedder(settings: Settings | None = None) -> Embedder:
             check_embedding_ctx_length=False,
         )
     return _LangChainEmbedder(embeddings)
+
+
+async def check_llm_reachable(settings: Settings | None = None) -> bool:
+    """Cheap, no-token reachability probe for `GET /health`.
+
+    Does not perform a chat completion (no token cost, no prompt/response in
+    logs) -- just confirms the configured provider/key/endpoint accept an
+    authenticated request within a short timeout. Uses the raw `openai` SDK
+    client directly rather than `get_chat_model()`'s LangChain wrapper, which
+    has no stable "just ping, don't generate" call.
+
+    Args:
+        settings: Application settings. Defaults to `get_settings()`.
+
+    Returns:
+        True if the configured provider answered an authenticated request
+        within `HEALTH_CHECK_TIMEOUT_SECONDS`. False on a missing key, auth
+        failure, network error, or timeout -- never raises, and never
+        includes provider error text in its return value or logs (CLAUDE.md:
+        `/health` must never leak secrets/provider identifiers).
+    """
+    settings = settings or get_settings()
+    if settings.llm_api_key is None:
+        return False
+    try:
+        client: AsyncAzureOpenAI | AsyncOpenAI
+        if settings.llm_provider == LLMProvider.AZURE_OPENAI:
+            if settings.azure_openai_endpoint is None:
+                return False
+            client = AsyncAzureOpenAI(
+                azure_endpoint=settings.azure_openai_endpoint,
+                api_version=settings.azure_openai_api_version,
+                api_key=settings.llm_api_key.get_secret_value(),
+                timeout=HEALTH_CHECK_TIMEOUT_SECONDS,
+                max_retries=0,
+            )
+        else:
+            client = AsyncOpenAI(
+                api_key=settings.llm_api_key.get_secret_value(),
+                timeout=HEALTH_CHECK_TIMEOUT_SECONDS,
+                max_retries=0,
+            )
+        await client.models.list()
+        return True
+    except Exception:  # noqa: BLE001 - health probe must never raise or leak provider detail
+        logger.warning("LLM reachability check failed")
+        return False

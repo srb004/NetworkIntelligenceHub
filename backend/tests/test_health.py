@@ -16,7 +16,7 @@ from nih.api.main import app
 
 
 def test_health_returns_ok_with_expected_shape() -> None:
-    """GET /health should report app name, env, data backend, and version."""
+    """GET /health should report app name, env, data backend, version, and LLM reachability."""
     client = TestClient(app)
 
     response = client.get("/health")
@@ -26,6 +26,7 @@ def test_health_returns_ok_with_expected_shape() -> None:
     assert body["app_name"] == "Network Intelligence Hub"
     assert body["data_backend"] in {"databricks", "duckdb"}
     assert "version" in body
+    assert isinstance(body["llm_reachable"], bool)
 
 
 def test_health_never_leaks_secret_fields() -> None:

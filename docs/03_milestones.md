@@ -13,9 +13,9 @@ Claude Code updates the Status column when a milestone completes.
 | M5 | LangGraph multi-agent RCA + eval harness (RS-01..RS-07) | Construct | ⏳ In progress (M5-A done) |
 | M6 | FastAPI backend: REST + SSE agent stream + replay clock + Power BI config | Construct | ✅ Done |
 | M7 | Portal shell + Overview + Root Cause AI pages | Construct | ✅ Done |
-| M8 | Power BI: semantic model, report pages, embed in portal, replay streamer | Construct | ☐ |
-| M9 | Ask the Network + Knowledge Base pages, polish | Construct | ☐ |
-| M10 | Demo hardening: end-to-end dry run, cached runs, offline mode, demo script | Execute | ☐ |
+| M8 | Power BI: semantic model, report pages, embed in portal, replay streamer | Construct | ✅ Done (scoped down) |
+| M9 | Ask the Network + Knowledge Base pages, polish | Construct | ✅ Done |
+| M10 | Demo hardening: end-to-end dry run, cached runs, offline mode, demo script | Execute | ✅ Done |
 
 ## Acceptance criteria
 
@@ -328,6 +328,39 @@ tile provider).
 **M8 Power BI** – PBIP semantic model (DirectQuery to gold), 3–5 report pages, embedded via MSAL + powerbi-client-react,
 auto page refresh, replay streamer advancing the network clock.
 
+**M8 ✅ (2026-11-09, scoped down)** — Delivered as **manual Power BI via the secure-embed URL** in
+`NIH_POWERBI_EMBED_URL` (presenter signs in to Power BI directly; the portal iframes the "embed for
+your organization" URL via `GET /api/powerbi/config`, falling back to a friendly setup note when
+unset). This is explicitly narrower than the acceptance criteria above — no PBIP semantic model, no
+3–5 built report pages, no MSAL/`powerbi-client-react` token-minting flow, no auto page refresh or
+replay streamer. Acceptable for a presenter-only, LatentView-signs-in demo (per
+`.claude/skills/verizon-rca-project-context/`'s "only LatentView presents, no external users" scope
+decision); a real embedded semantic model remains future work if Power BI needs to be interactive
+for end users.
+
 **M9** – Ask the Network chat (template-bound SQL with chart/table answers), Knowledge Base search, UI polish.
 
+**M9 ✅ (ASK2)** — Ask the Network was rebuilt as a real multi-step, tool-calling agent
+(`nih.agents.ask_agent`, `POST /api/ask/stream`, SSE) reusing the same `as_of`-safe,
+budget-capped tool-binding layer (`nih.agents.tooling.bind_tools_for`) as the 7 RCA specialists,
+replacing the earlier one-shot `/api/ask` template picker described under M6/M7 below (which could
+only ever pick exactly one Q01–Q20 template and had no multi-step reasoning). The portal chat now
+shows live tool-call chips while the agent is "thinking", a short cited answer, up to 2 result
+tables, and 3 clickable follow-up questions, with conversation memory (last ~6 turns) for
+follow-ups like "and for R4?". Knowledge Base page/search and general UI polish were already
+delivered under M6/M7 below.
+
 **M10** – dry-run script, cached hero run, offline DuckDB mode, demo runbook, README, screenshots/video fallback.
+
+**M10 ✅ (ASK2)** — `docs/demo_runbook.md` is the demo-script deliverable (pre-demo checklist +
+click-by-click script + backup/fallback notes + timing guide). "Cached runs" = the 3 canonical
+saved runs (`concert-night`, `steering-decision`, `early-warning`) produced by the new
+`just save-demo-runs` recipe (calls `scripts/run_rca.py --save-as <slug>` directly, no running API
+needed) and shown under friendly names (not raw timestamp filenames) in the Root Cause AI "Play a
+saved run" dropdown. "Offline mode" = `NIH_DATA_BACKEND=duckdb` (pre-existing) plus a new
+`GET /health` `llm_reachable` field and an honest "Offline – replay mode" badge in the portal header
+that shows whenever the backend or the configured LLM is unreachable, so the presenter always knows
+whether saved-run replay is the safer path. README's Quick Start was expanded to include
+`export-parquet`/`build-kb`/`save-demo-runs`. **Not completed by code alone** — "end-to-end dry run"
+and "screenshots/video fallback" are manual, presenter-side actions this milestone's tooling
+enables but does not itself perform; run through `docs/demo_runbook.md` once before the real demo.

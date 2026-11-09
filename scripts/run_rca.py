@@ -12,9 +12,12 @@ What it does:
     saves the full `InvestigationState` as JSON for later inspection.
 
 Key domain notes:
-    - Takes only `question` and `as_of` as arguments. It must never read
-      `qih_telecom_synthetic_v1/eval/` -- the runner has no access to, and
-      makes no use of, the answer key (CLAUDE.md hard rule 2).
+    - Takes `question` and `as_of`, plus an optional `--save-as <name>` to
+      save under `data/runs/<name>.json` instead of an auto-generated
+      timestamp (used by `just save-demo-runs`, ASK2, to regenerate the
+      canonical named demo runs without a running API process). It must
+      never read `qih_telecom_synthetic_v1/eval/` -- the runner has no
+      access to, and makes no use of, the answer key (CLAUDE.md hard rule 2).
     - `data/runs/` is resolved relative to the current working directory
       (every `just` recipe `cd`s into `backend/` first), matching
       `Settings.parquet_dir`/`kb_index_dir`'s own CWD-relative convention.
@@ -48,6 +51,14 @@ def _parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         required=True,
         help='Replay clock, local time, e.g. "2026-10-30 19:15".',
     )
+    parser.add_argument(
+        "--save-as",
+        default=None,
+        help=(
+            'Save under this name instead of an auto-generated timestamp, e.g. "concert-night" '
+            "(writes data/runs/<save-as>.json). Used by `just save-demo-runs`."
+        ),
+    )
     return parser.parse_args(argv)
 
 
@@ -56,10 +67,20 @@ def _print_trace_event(event: dict[str, object]) -> None:
     print(f"[{event['ts']}] {event['node']:<20} {event['kind']:<10} {event['message']}")
 
 
-def _save_result(result: InvestigationState) -> Path:
-    """Save the full investigation result as JSON under `data/runs/`."""
+def _save_result(result: InvestigationState, name: str | None = None) -> Path:
+    """Save the full investigation result as JSON under `data/runs/`.
+
+    Args:
+        result: The completed investigation to save.
+        name: Save under `data/runs/<name>.json` instead of an
+            auto-generated timestamp, when given (e.g. "concert-night").
+
+    Returns:
+        Where the result was written.
+    """
     _RUNS_DIR.mkdir(parents=True, exist_ok=True)
-    out_path = _RUNS_DIR / f"{datetime.now():%Y%m%dT%H%M%S}.json"
+    stem = name if name else f"{datetime.now():%Y%m%dT%H%M%S}"
+    out_path = _RUNS_DIR / f"{stem}.json"
     out_path.write_text(json.dumps(result.model_dump(mode="json"), indent=2), encoding="utf-8")
     return out_path
 
@@ -103,7 +124,7 @@ def main(argv: list[str] | None = None) -> None:
     else:
         print("(no report was generated)")
 
-    out_path = _save_result(result)
+    out_path = _save_result(result, args.save_as)
     print(f"\nFull result saved to {out_path}")
 
 

@@ -11,8 +11,8 @@
  */
 
 import type {
-  AskAnswer,
   ClockResponse,
+  HealthResponse,
   IncidentsResponse,
   OverviewResponse,
   PowerBIConfigResponse,
@@ -86,10 +86,6 @@ export function getIncidents(asOf: string): Promise<IncidentsResponse> {
   return getJson<IncidentsResponse>("/api/incidents", { as_of: asOf });
 }
 
-export function postAsk(question: string, asOf: string): Promise<AskAnswer> {
-  return postJson<AskAnswer>("/api/ask", { question, as_of: asOf });
-}
-
 export function getKbSearch(query: string, asOf: string): Promise<ToolResult> {
   return getJson<ToolResult>("/api/kb/search", { q: query, as_of: asOf });
 }
@@ -108,6 +104,11 @@ export function saveRcaRun(name: string): Promise<RCASaveResponse> {
 
 export function getCachedRcaRuns(): Promise<RCACachedRunsResponse> {
   return getJson<RCACachedRunsResponse>("/api/rca/cached");
+}
+
+/** Service liveness + LLM reachability, for the topbar's "Offline" badge. Not under /api. */
+export function getHealth(): Promise<HealthResponse> {
+  return getJson<HealthResponse>("/health");
 }
 
 /** The base URL other modules (SSE) need directly rather than through `fetch` wrappers. */

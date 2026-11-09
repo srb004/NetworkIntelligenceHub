@@ -51,14 +51,16 @@ from pydantic import BaseModel, ConfigDict, create_model
 from nih.agents.state import TraceEvent
 from nih.config.constants import AGENT_TOOL_BUDGET, MAX_TOOL_CALLS_PER_AGENT
 from nih.tools.query_library import run_query_template
-from nih.tools.registry import ToolSpec, get_tool
+from nih.tools.registry import ToolSpec, get_tool, list_tools
 
 logger = logging.getLogger(__name__)
 
-# One entry per specialist (see nih.agents.state.SPECIALIST_AGENT_NAMES),
+# One entry per RCA specialist (see nih.agents.state.SPECIALIST_AGENT_NAMES),
 # built from taxonomy.csv's `routed_to_agent` column plus the task's explicit
-# per-agent tool lists (docs/02_architecture.md's "Agent design" section).
-# Every name here is checked against nih.tools.registry.list_tools() by
+# per-agent tool lists (docs/02_architecture.md's "Agent design" section),
+# plus one additional entry for ask_agent (ASK2, below -- not an RCA
+# specialist, built programmatically rather than hand-curated). Every name
+# here is checked against nih.tools.registry.list_tools() by
 # tests/test_agents_tooling_allowlist.py, so a typo fails CI immediately.
 AGENT_TOOL_ALLOWLIST: dict[str, list[str]] = {
     "ran_agent": [
@@ -102,6 +104,17 @@ AGENT_TOOL_ALLOWLIST: dict[str, list[str]] = {
         "get_document",
     ],
 }
+
+# ask_agent (ASK2 Part 1) is deliberately near-unrestricted -- unlike the 7
+# RCA specialists' curated, narrow allow-lists, it answers arbitrary
+# free-text questions, so it needs almost every read-only tool. Excluded:
+# action-recommendation tools (check_action/rank_actions) -- out of scope
+# for a Q&A agent; action eligibility is the RCA report's job, not chat's.
+_ASK_AGENT_EXCLUDED_TOOLS = frozenset({"check_action", "rank_actions"})
+
+AGENT_TOOL_ALLOWLIST["ask_agent"] = sorted(
+    spec.name for spec in list_tools() if spec.name not in _ASK_AGENT_EXCLUDED_TOOLS
+)
 
 
 class ToolBudgetExceededError(Exception):

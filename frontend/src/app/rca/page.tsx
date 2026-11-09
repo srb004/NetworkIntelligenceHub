@@ -33,14 +33,18 @@ import { Textarea } from "@/components/ui/textarea";
 import { useCachedRcaRuns } from "@/hooks/use-rca-cached-runs";
 import { useRcaStream } from "@/hooks/use-rca-stream";
 import { saveRcaRun } from "@/lib/api";
+import { friendlyRunName } from "@/lib/demo-runs";
 import { useReplayClock } from "@/lib/replay-clock-provider";
 import { cn } from "@/lib/utils";
 
 function RootCauseAiContent() {
-  const { asOf } = useReplayClock();
+  const { asOf, demoMoments } = useReplayClock();
   const searchParams = useSearchParams();
+  const selectedMoment = demoMoments.find((m) => m.as_of === asOf);
   const [question, setQuestion] = useState(
-    searchParams.get("question") ?? "What is the root cause and what should we do?",
+    searchParams.get("question") ??
+      selectedMoment?.question ??
+      "What is the root cause and what should we do?",
   );
   const incidentId = searchParams.get("incident_id") ?? undefined;
   const incidentLabel = searchParams.get("incident_label") ?? undefined;
@@ -49,7 +53,7 @@ function RootCauseAiContent() {
   const { names: savedRunNames, isLoading: isLoadingSavedRuns, refresh: refreshSavedRuns } =
     useCachedRcaRuns();
   const [selectedRunName, setSelectedRunName] = useState("");
-  const [saveName, setSaveName] = useState("hero");
+  const [saveName, setSaveName] = useState(selectedMoment?.key ?? "hero");
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
 
   const [railCollapsed, setRailCollapsed] = useState(false);
@@ -157,7 +161,7 @@ function RootCauseAiContent() {
                     ) : (
                       savedRunNames.map((name) => (
                         <option key={name} value={name}>
-                          {name}
+                          {friendlyRunName(name)}
                         </option>
                       ))
                     )}
@@ -187,7 +191,7 @@ function RootCauseAiContent() {
                         setSaveName(e.target.value);
                         setSaveState("idle");
                       }}
-                      placeholder="hero"
+                      placeholder="demo-run-name"
                     />
                     <Button variant="outline" onClick={saveAsDemoRun} disabled={saveState === "saving"}>
                       {saveState === "saved" ? <Check className="size-4" /> : <Save className="size-4" />}
