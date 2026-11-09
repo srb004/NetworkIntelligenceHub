@@ -12,9 +12,25 @@ from datetime import datetime
 from fastapi import APIRouter
 
 from nih.tools.evidence import ToolResult
-from nih.tools.knowledge import get_document, search_knowledge
+from nih.tools.knowledge import get_document, list_documents, search_knowledge
 
 router = APIRouter(prefix="/api/kb", tags=["knowledge"])
+
+
+@router.get("/documents", response_model=ToolResult)
+def get_kb_documents(as_of: datetime) -> ToolResult:
+    """List every knowledge-vault document visible at `as_of`.
+
+    Used by the Knowledge Base page's "how search works" counts header and
+    its browse-all-documents grid (shown before the visitor searches).
+
+    Args:
+        as_of: Replay clock; a document published after this is excluded.
+
+    Returns:
+        A `ToolResult` with one `Evidence`, one row per visible document.
+    """
+    return list_documents(as_of)
 
 
 @router.get("/search", response_model=ToolResult)

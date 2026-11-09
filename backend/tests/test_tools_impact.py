@@ -15,7 +15,7 @@ import pandas as pd
 import pytest
 
 from nih.data.duckdb_backend import DuckDBBackend
-from nih.tools.impact import get_care_contacts, get_dispatches, get_tickets
+from nih.tools.impact import get_care_contacts, get_dispatches, get_tickets, list_incident_history
 
 _HERO_NOTES = (
     "19:44 MKC044 on battery - tracking separately.\n"
@@ -109,6 +109,90 @@ def test_get_care_contacts_counts_by_category() -> None:
     result = get_care_contacts(datetime(2026, 10, 30, 19, 15), site_ids=["MKC021"], backend=backend)
 
     assert result.evidence[0].rows[0]["contact_count"] == 2
+
+
+def test_list_incident_history_groups_duplicates_and_takes_worst_severity() -> None:
+    """A root ticket plus its duplicate fold into one incident, severity = worst of the group.
+
+    `parent_ticket_id` is itself a `_TICKET_MASKED_FIELDS` entry -- a
+    duplicate is only linked to its root once *that ticket* resolves, so
+    both tickets here must resolve/close before this test's `as_of` for the
+    link to be visible (the realistic, as_of-safe case this test covers).
+    """
+    root = _ticket_row(
+        ticket_id="TT-2600063",
+        created_ts_local=datetime(2026, 10, 30, 19, 4),
+        priority="P2",
+        site_id="MKC021",
+        title="Multiple cell QoS threshold alarms",
+        parent_ticket_id=None,
+        resolved_ts_local=datetime(2026, 10, 30, 19, 20),
+        closed_ts_local=datetime(2026, 10, 30, 19, 25),
+    )
+    duplicate = _ticket_row(
+        ticket_id="TT-2600065",
+        created_ts_local=datetime(2026, 10, 30, 19, 38),
+        priority="P1",
+        site_id="MKC027",
+        title="Concert-goers: slow data",
+        parent_ticket_id="TT-2600063",
+        resolved_ts_local=datetime(2026, 10, 30, 19, 45),
+        closed_ts_local=datetime(2026, 10, 30, 19, 50),
+    )
+    backend = DuckDBBackend.from_dataframes({"fact_tickets": pd.DataFrame([root, duplicate])})
+
+    result = list_incident_history(
+        datetime(2026, 10, 30, 0, 0),
+        datetime(2026, 10, 31, 0, 0),
+        datetime(2026, 10, 30, 23, 0),
+        backend=backend,
+    )
+
+    rows = result.evidence[0].rows
+    assert len(rows) == 1
+    incident = rows[0]
+    assert incident["incident_id"] == "TT-2600063"
+    assert incident["ticket_count"] == 2
+    assert incident["severity"] == "critical"  # worst of P2/P1 is P1
+    assert incident["site_ids"] == ["MKC021", "MKC027"]
+    assert incident["first_seen"] == datetime(2026, 10, 30, 19, 4)
+
+
+def test_list_incident_history_clips_window_to_as_of() -> None:
+    """A ticket created after as_of is never returned, even if `end` is later."""
+    visible = _ticket_row(
+        ticket_id="TT-1", created_ts_local=datetime(2026, 10, 30, 10, 0), parent_ticket_id=None
+    )
+    future = _ticket_row(
+        ticket_id="TT-2", created_ts_local=datetime(2026, 10, 30, 20, 0), parent_ticket_id=None
+    )
+    backend = DuckDBBackend.from_dataframes({"fact_tickets": pd.DataFrame([visible, future])})
+
+    result = list_incident_history(
+        datetime(2026, 10, 30, 0, 0),
+        datetime(2026, 10, 31, 0, 0),
+        datetime(2026, 10, 30, 19, 15),
+        backend=backend,
+    )
+
+    incident_ids = {row["incident_id"] for row in result.evidence[0].rows}
+    assert incident_ids == {"TT-1"}
+
+
+def test_list_incident_history_masks_status_as_of_the_clock() -> None:
+    """An incident's status reflects only what was known by as_of, like get_tickets."""
+    backend = DuckDBBackend.from_dataframes(
+        {"fact_tickets": pd.DataFrame([_ticket_row(parent_ticket_id=None)])}
+    )
+
+    result = list_incident_history(
+        datetime(2026, 10, 30, 0, 0),
+        datetime(2026, 10, 31, 0, 0),
+        datetime(2026, 10, 30, 19, 15),
+        backend=backend,
+    )
+
+    assert result.evidence[0].rows[0]["status"] == "Open"
 
 
 def test_get_dispatches_masks_future_completion_fields() -> None:

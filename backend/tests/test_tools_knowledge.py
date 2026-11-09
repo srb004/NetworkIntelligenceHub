@@ -11,7 +11,7 @@ from datetime import date, datetime
 
 import pandas as pd
 
-from nih.tools.knowledge import KnowledgeIndex, get_document, search_knowledge
+from nih.tools.knowledge import KnowledgeIndex, get_document, list_documents, search_knowledge
 
 
 def _fake_index() -> KnowledgeIndex:
@@ -114,3 +114,20 @@ def test_get_document_unknown_id_returns_empty_with_warning() -> None:
 
     assert result.evidence == []
     assert "no document found" in result.warnings[0]
+
+
+def test_list_documents_one_row_per_document_with_section_counts() -> None:
+    result = list_documents(as_of=datetime(2026, 10, 30, 19, 15), index=_fake_index())
+
+    rows = {row["doc_id"]: row for row in result.evidence[0].rows}
+    assert set(rows) == {"KV-001", "KV-003"}
+    assert rows["KV-001"]["section_count"] == 2
+    assert rows["KV-003"]["section_count"] == 1
+    assert rows["KV-001"]["doc_type"] == "Release notes"
+
+
+def test_list_documents_as_of_hides_future_document() -> None:
+    result = list_documents(as_of=datetime(2026, 10, 18, 19, 15), index=_fake_index())
+
+    doc_ids = {row["doc_id"] for row in result.evidence[0].rows}
+    assert doc_ids == {"KV-003"}

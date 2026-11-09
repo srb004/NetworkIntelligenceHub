@@ -350,6 +350,17 @@ tables, and 3 clickable follow-up questions, with conversation memory (last ~6 t
 follow-ups like "and for R4?". Knowledge Base page/search and general UI polish were already
 delivered under M6/M7 below.
 
+**M9 polish pass (2026-11-09)** — Fixed a `detect_anomalies` crash on NaN entity ids (NULL-joined
+rows / market-wide signals): added a shared `nan_to_none`/`opt_str`/`opt_float` helper
+(`nih.tools.evidence`), made `Anomaly.entity_id` optional, and made ask_agent degrade a tool's
+`ValidationError` to a short, non-technical note instead of ever feeding a raw pydantic trace
+toward the final answer. Added `list_incident_history(start, end)` (`nih.tools.impact`) and
+`list_documents` (`nih.tools.knowledge`, registered for ask_agent) for "what incidents happened in
+this window" and knowledge-base browse/count questions. Ask the Network now uses the full content
+width (no more clipped-left-edge chat bubbles); Knowledge Base got a "how search works" header
+card, 6 sample-question chips, a responsive square-card results/browse grid with highlighted
+matches, and a side panel for the opened document.
+
 **M10** – dry-run script, cached hero run, offline DuckDB mode, demo runbook, README, screenshots/video fallback.
 
 **M10 ✅ (ASK2)** — `docs/demo_runbook.md` is the demo-script deliverable (pre-demo checklist +

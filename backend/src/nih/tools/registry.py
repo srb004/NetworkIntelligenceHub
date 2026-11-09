@@ -282,6 +282,20 @@ TOOL_REGISTRY: list[ToolSpec] = [
         handler=impact.get_dispatches,
     ),
     ToolSpec(
+        name="list_incident_history",
+        description=(
+            "Lists NOC trouble tickets created in a [start, end] window, "
+            "grouped by parent/duplicate into incidents (first seen, title, "
+            "severity P1 critical..P4 low, sites, status as of the replay "
+            "clock). Use for 'what incidents happened in the last N days' "
+            "questions -- detect_anomalies only looks at one instant, this "
+            "looks across a window. The window is clipped to the replay "
+            "clock: nothing created after as_of is ever returned."
+        ),
+        args_model=impact.ListIncidentHistoryArgs,
+        handler=impact.list_incident_history,
+    ),
+    ToolSpec(
         name="check_action",
         description=(
             "Deterministically assesses whether a specific catalogued action "
@@ -352,6 +366,18 @@ TOOL_REGISTRY: list[ToolSpec] = [
         ),
         args_model=knowledge.GetDocumentArgs,
         handler=knowledge.get_document,
+    ),
+    ToolSpec(
+        name="list_documents",
+        description=(
+            "Lists every knowledge-vault document visible at this point in "
+            "time (id, title, type, owner, publication date, section "
+            "count), with no query text needed. Use to browse or count what "
+            "the knowledge base holds, rather than to answer a specific "
+            "question -- for that, use search_knowledge instead."
+        ),
+        args_model=knowledge.ListDocumentsArgs,
+        handler=knowledge.list_documents,
     ),
 ]
 

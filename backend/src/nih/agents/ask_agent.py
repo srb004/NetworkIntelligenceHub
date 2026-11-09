@@ -58,7 +58,7 @@ from pathlib import Path
 from typing import Any
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, ValidationError
 
 from nih.agents.llm_usage import invoke_structured_tracked, invoke_tracked
 from nih.agents.state import TraceEvent, UsageRecord
@@ -316,6 +316,25 @@ def run_ask_agent(
                 result = tool.invoke(call["args"])
             except ToolBudgetExceededError as exc:
                 messages.append(ToolMessage(str(exc), tool_call_id=call["id"]))
+                continue
+            except ValidationError as exc:
+                # A tool's internal data (e.g. a NULL-joined id column) failed to build
+                # its typed result -- never feed the raw multi-line pydantic trace to
+                # the model, which could otherwise echo it verbatim into the answer.
+                logger.warning(
+                    "ask_agent: tool call failed validation",
+                    extra={"tool": call["name"]},
+                    exc_info=exc,
+                )
+                warnings.append(f"{call['name']} failed and was skipped.")
+                messages.append(
+                    ToolMessage(
+                        f"{call['name']} failed: that data source is unavailable this turn. "
+                        "Never mention this error's technical detail in your answer -- just "
+                        "say briefly that one data source failed, and continue with other tools.",
+                        tool_call_id=call["id"],
+                    )
+                )
                 continue
             except Exception as exc:
                 # Fed back to the model (not re-raised) so it can retry with corrected

@@ -8,7 +8,9 @@ Where this sits in the flow:
 What it does:
     Provides read-only, as_of-safe functions for open/visible tickets (with
     future resolution masked and work notes trimmed), care-contact volume,
-    and field dispatch status.
+    field dispatch status, and `list_incident_history` -- ticket history over
+    an arbitrary window, grouped by parent/duplicate into incidents (unlike
+    every other M3-A tool here, which only ever looks at one instant).
 
 Key domain notes:
     - `get_tickets` is the tool the hero "no KI-7712 leak before 00:40 on 31
@@ -20,7 +22,10 @@ Key domain notes:
       looks early.
     - `category_reported`/`parent_ticket_id` are kept exactly as typed by
       the reporting engineer (often wrong/missing, by design) -- never
-      reinterpreted as ground truth here or by any caller.
+      reinterpreted as ground truth here or by any caller. `list_incident_history`
+      is the one function that *does* interpret `parent_ticket_id`, purely to
+      cluster tickets for display -- it still never overrides a wrong
+      `category_reported`.
 """
 
 from __future__ import annotations
@@ -33,7 +38,11 @@ from typing import cast
 import pandas as pd
 from pydantic import BaseModel
 
-from nih.config.constants import DEFAULT_EVIDENCE_WINDOW_HOURS
+from nih.config.constants import (
+    DEFAULT_EVIDENCE_WINDOW_HOURS,
+    TICKET_PRIORITY_RANK,
+    TICKET_PRIORITY_SEVERITY,
+)
 from nih.data import dialect
 from nih.data.base import DataBackend
 from nih.data.errors import DataUnavailableError
@@ -326,5 +335,138 @@ def get_dispatches(
         source_tables=["fact_dispatches"],
         as_of=as_of,
         query_id="Q14",
+    )
+    return ToolResult(evidence=[evidence])
+
+
+class ListIncidentHistoryArgs(BaseModel):
+    """Input schema for `list_incident_history`."""
+
+    start: datetime
+    end: datetime
+    as_of: datetime
+
+
+def _group_tickets_into_incidents(df: pd.DataFrame) -> pd.DataFrame:
+    """Group as_of-masked ticket rows by parent/duplicate into one row per incident.
+
+    A ticket with no `parent_ticket_id` is its own incident root; a ticket
+    that names one is a duplicate folded into that root's group (the dataset
+    only ever links one level deep -- a root never itself has a parent).
+
+    Args:
+        df: Ticket rows, already `asof.mask_ticket_future_fields`-masked,
+            with at least `ticket_id`, `parent_ticket_id`, `created_ts_local`,
+            `title`, `priority`, `site_id`, `status`.
+
+    Returns:
+        One row per incident, newest `first_seen` first: `incident_id` (the
+        root ticket id), `first_seen`, `title` and `status` (the root
+        ticket's own, as the earliest-created row in the group), `severity`
+        (the worst/lowest-P priority seen anywhere in the group),
+        `ticket_count`, and `site_ids` (sorted, deduped, nulls dropped).
+    """
+    out = df.sort_values("created_ts_local").copy()
+    has_parent = out["parent_ticket_id"].notna()
+    out["root_id"] = out["parent_ticket_id"].where(has_parent, out["ticket_id"])
+
+    incidents: list[dict[str, object]] = []
+    for root_id, group in out.groupby("root_id", sort=False):
+        root_row = group.iloc[0]  # earliest-created ticket in the group
+        priorities = [p for p in group["priority"] if pd.notna(p)]
+        worst_priority = (
+            min(priorities, key=lambda p: TICKET_PRIORITY_RANK.get(p, 99)) if priorities else None
+        )
+        site_ids = sorted({s for s in group["site_id"] if pd.notna(s)})
+        incidents.append(
+            {
+                "incident_id": root_id,
+                "first_seen": group["created_ts_local"].min(),
+                "title": root_row["title"],
+                "severity": (
+                    TICKET_PRIORITY_SEVERITY.get(worst_priority, "unknown")
+                    if worst_priority is not None
+                    else "unknown"
+                ),
+                "ticket_count": len(group),
+                "site_ids": site_ids,
+                "status": root_row["status"],
+            }
+        )
+    return (
+        pd.DataFrame(incidents)
+        .sort_values("first_seen", ascending=False)
+        .reset_index(drop=True)
+    )
+
+
+def list_incident_history(
+    start: datetime,
+    end: datetime,
+    as_of: datetime,
+    backend: DataBackend | None = None,
+) -> ToolResult:
+    """NOC trouble tickets created in a window, grouped by parent/duplicate into incidents.
+
+    Unlike `detect_anomalies` (which only ever looks at one instant, `as_of`),
+    this answers "what incidents happened in this window" questions.
+
+    Step 1: fetch every ticket created in `[start, min(end, as_of)]` --
+        `end` is silently clipped to the replay clock, never queried beyond it.
+    Step 2: mask future resolution/closure (`asof.mask_ticket_future_fields`,
+        same as `get_tickets`) so a ticket's status reflects only what was
+        knowable by `as_of`. `parent_ticket_id` is itself one of the masked
+        fields -- a duplicate is only as_of-safely "known" to be a duplicate
+        once that ticket resolves, so a not-yet-resolved duplicate reports
+        as its own separate incident until then, same as a NOC engineer
+        would see it.
+    Step 3: group into incidents (`_group_tickets_into_incidents`).
+
+    Args:
+        start: Window start (inclusive), local time.
+        end: Window end (inclusive), local time -- clipped to `as_of`.
+        as_of: Replay clock; no ticket created after this instant is read,
+            and no field is unmasked beyond it.
+        backend: Data backend to query. Defaults to `get_backend()`.
+
+    Returns:
+        A `ToolResult` with one `Evidence`, one row per incident, newest
+        `first_seen` first.
+    """
+    backend = backend or get_backend()
+    effective_end = min(end, as_of)
+
+    sql = f"""
+        SELECT {_TICKET_COLUMNS_SQL}
+        FROM {backend.table("fact_tickets")}
+        WHERE created_ts_local BETWEEN :start AND :end
+        ORDER BY created_ts_local
+    """
+    try:
+        df = backend.query(sql, {"start": start, "end": effective_end})
+    except DataUnavailableError as exc:
+        return empty_result_with_warning(str(exc))
+
+    if df.empty:
+        return empty_result_with_warning(
+            f"no tickets visible between {start} and {effective_end}"
+        )
+
+    df = asof.mask_ticket_future_fields(df, as_of)
+    incidents = _group_tickets_into_incidents(df)
+
+    summary = (
+        f"{len(incidents)} incident(s) from {len(df)} ticket(s) visible "
+        f"{start:%b %d %H:%M} - {effective_end:%b %d %H:%M}"
+    )
+    evidence = make_evidence(
+        evidence_id=f"list_incident_history:{start.isoformat()}:{effective_end.isoformat()}",
+        tool_name="list_incident_history",
+        title=f"Incident history, {start:%b %d} - {effective_end:%b %d}",
+        summary=summary,
+        df=incidents,
+        source_tables=["fact_tickets"],
+        as_of=as_of,
+        time_window=TimeWindow(start=start, end=effective_end),
     )
     return ToolResult(evidence=[evidence])

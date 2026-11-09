@@ -1,4 +1,4 @@
-"""Knowledge vault search tools: `search_knowledge` and `get_document`.
+"""Knowledge vault search tools: `search_knowledge`, `get_document`, `list_documents`.
 
 Where this sits in the flow:
     nih.rag.index (loads data/kb/kb_chunks.parquet) -> nih.rag.retriever ->
@@ -6,9 +6,13 @@ Where this sits in the flow:
     (frontend, M9).
 
 What it does:
-    Two as_of-safe evidence tools over the knowledge-vault index:
-    `search_knowledge` (hybrid search, ranked hits) and `get_document`
-    (every visible section of one document).
+    Three as_of-safe evidence functions over the knowledge-vault index:
+    `search_knowledge` (hybrid search, ranked hits), `get_document` (every
+    visible section of one document), and `list_documents` (one row per
+    visible document -- no query text needed -- for the Knowledge Base
+    page's "browse all" grid and counts header, and for ask_agent to browse
+    or count the vault's contents (not in knowledge_agent's narrower,
+    curated RCA tool allow-list).
 
 Key domain notes:
     - Unlike every other `nih.tools` module, there is no `DataBackend` here:
@@ -156,6 +160,66 @@ def get_document(doc_id: str, as_of: datetime, index: KnowledgeIndex | None = No
         title=title,
         summary=summary,
         df=rows,
+        source_tables=["kb_chunks"],
+        as_of=as_of,
+    )
+    return ToolResult(evidence=[evidence])
+
+
+class ListDocumentsArgs(BaseModel):
+    """Input schema for `list_documents`."""
+
+    as_of: datetime
+
+
+def list_documents(as_of: datetime, index: KnowledgeIndex | None = None) -> ToolResult:
+    """Every knowledge-vault document visible at `as_of`, one row per document.
+
+    Powers the Knowledge Base page's "how search works" counts header and its
+    browse-all-documents grid -- unlike `search_knowledge`, this needs no
+    query text, and unlike `get_document`, it summarises every document
+    rather than returning one's full sections.
+
+    Args:
+        as_of: Replay clock; a document published after this is excluded.
+        index: Knowledge index to read. Defaults to `get_knowledge_index()`.
+
+    Returns:
+        A `ToolResult` with one `Evidence`, one row per visible document
+        (doc_id, title, doc_type, owner, doc_date, section_count), oldest
+        `doc_date` first.
+    """
+    index = index or get_knowledge_index()
+    chunks = index.chunks
+    visible_mask = chunks["doc_date"].map(lambda d: kb_doc_visible(d, as_of))
+    visible = chunks[visible_mask]
+    if visible.empty:
+        return empty_result_with_warning(
+            f"no knowledge-vault documents visible at {as_of.isoformat()}"
+        )
+
+    docs = (
+        visible.groupby("doc_id", sort=False)
+        .agg(
+            title=("title", "first"),
+            doc_type=("doc_type", "first"),
+            owner=("owner", "first"),
+            doc_date=("doc_date", "first"),
+            section_count=("chunk_id", "count"),
+        )
+        .reset_index()
+        .sort_values("doc_date")
+    )
+    summary = (
+        f"{len(docs)} document(s), {int(docs['section_count'].sum())} section(s) total, "
+        f"visible at {as_of.isoformat()}"
+    )
+    evidence = make_evidence(
+        evidence_id=f"list_documents:{as_of.isoformat()}",
+        tool_name="list_documents",
+        title="Knowledge vault documents",
+        summary=summary,
+        df=docs,
         source_tables=["kb_chunks"],
         as_of=as_of,
     )

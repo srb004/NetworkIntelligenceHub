@@ -39,7 +39,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Sequence
 from datetime import datetime, timedelta
-from typing import Any, Literal, cast
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -67,7 +67,7 @@ from nih.data.errors import DataUnavailableError
 from nih.data.factory import get_backend
 from nih.tools import asof
 from nih.tools.alarms import get_core_alarms
-from nih.tools.evidence import Evidence
+from nih.tools.evidence import Evidence, opt_float, opt_str
 
 logger = logging.getLogger(__name__)
 
@@ -75,10 +75,15 @@ Severity = Literal["info", "warning", "critical"]
 
 
 class Anomaly(BaseModel):
-    """One entity/signal reading outside its healthy range at `as_of`."""
+    """One entity/signal reading outside its healthy range at `as_of`.
+
+    `entity_id` is `None` when the source row's id column came back NULL --
+    e.g. a market-wide/core signal with no single owning entity, or a row
+    from a NULL join -- a legitimate missing value, not a data error.
+    """
 
     entity_type: Literal["site", "cell", "csr"]
-    entity_id: str
+    entity_id: str | None
     ring_id: str | None = None
     signal: str
     observed_value: float
@@ -109,23 +114,11 @@ class CandidateIncident(BaseModel):
     core_evidence: list[Evidence] = Field(default_factory=list)
 
 
-def _opt_float(value: Any) -> float | None:
-    """Convert a pandas scalar to `float`, treating `None`/`NaN`/`NaT` as missing."""
-    if value is None:
-        return None
-    try:
-        if value != value:  # NaN/NaT are the only values unequal to themselves
-            return None
-    except TypeError:
-        pass
-    return float(value)
-
-
 def _baseline_value(baseline_row: object, col: str) -> float | None:
     """Pull one baseline column out of a (possibly absent) baseline row, NaN-safe."""
     if baseline_row is None:
         return None
-    return _opt_float(baseline_row[col])  # type: ignore[index]
+    return opt_float(baseline_row[col])  # type: ignore[index]
 
 
 def _band_minutes(as_of: datetime, lookback_minutes: int) -> tuple[int, int]:
@@ -211,19 +204,19 @@ def _site_kpi_anomalies(
 
     anomalies: list[Anomaly] = []
     for _, row in current.iterrows():
-        site_id = cast(str, row["site_id"])
-        sess_rel_total = _opt_float(row["sess_rel_total"])
-        sess_rel_abnormal = _opt_float(row["sess_rel_abnormal"]) or 0.0
-        ho_att = _opt_float(row["ho_att"])
-        ho_succ = _opt_float(row["ho_succ"]) or 0.0
-        rrc_conn_att = _opt_float(row["rrc_conn_att"])
-        rrc_conn_succ = _opt_float(row["rrc_conn_succ"]) or 0.0
+        site_id = opt_str(row["site_id"])
+        sess_rel_total = opt_float(row["sess_rel_total"])
+        sess_rel_abnormal = opt_float(row["sess_rel_abnormal"]) or 0.0
+        ho_att = opt_float(row["ho_att"])
+        ho_succ = opt_float(row["ho_succ"]) or 0.0
+        rrc_conn_att = opt_float(row["rrc_conn_att"])
+        rrc_conn_succ = opt_float(row["rrc_conn_succ"]) or 0.0
         drop_rate = sess_rel_abnormal * 100.0 / sess_rel_total if sess_rel_total else None
         ho_sr = ho_succ * 100.0 / ho_att if ho_att else None
         rrc_sr = rrc_conn_succ * 100.0 / rrc_conn_att if rrc_conn_att else None
-        min_cell_avail_pct = _opt_float(row["min_cell_avail_pct"])
-        avg_prb_util_dl_pct = _opt_float(row["avg_prb_util_dl_pct"])
-        avg_dl_user_thp_mbps = _opt_float(row["avg_dl_user_thp_mbps"])
+        min_cell_avail_pct = opt_float(row["min_cell_avail_pct"])
+        avg_prb_util_dl_pct = opt_float(row["avg_prb_util_dl_pct"])
+        avg_dl_user_thp_mbps = opt_float(row["avg_dl_user_thp_mbps"])
         baseline_row = (
             baseline_by_site.loc[site_id]
             if not baseline.empty and site_id in baseline_by_site.index
@@ -406,15 +399,15 @@ def _cell_anomalies(as_of: datetime, lookback_minutes: int, backend: DataBackend
 
     anomalies: list[Anomaly] = []
     for _, row in current.iterrows():
-        cell_id = cast(str, row["cell_id"])
-        site_id = cast(str, row["site_id"])
-        min_cell_avail_pct = _opt_float(row["min_cell_avail_pct"])
-        avg_dl_volume_gb = _opt_float(row["avg_dl_volume_gb"])
-        max_ul_noise_rise_db = _opt_float(row["max_ul_noise_rise_db"])
+        cell_id = opt_str(row["cell_id"])
+        site_id = opt_str(row["site_id"])
+        min_cell_avail_pct = opt_float(row["min_cell_avail_pct"])
+        avg_dl_volume_gb = opt_float(row["avg_dl_volume_gb"])
+        max_ul_noise_rise_db = opt_float(row["max_ul_noise_rise_db"])
         evidence_id = f"detect_anomalies:cell:{cell_id}:{as_of.isoformat()}"
         baseline_volume = (
-            _opt_float(baseline_by_cell.loc[cell_id, "volume_median"])
-            if not baseline.empty and cell_id in baseline_by_cell.index
+            opt_float(baseline_by_cell.loc[cell_id, "volume_median"])
+            if cell_id is not None and not baseline.empty and cell_id in baseline_by_cell.index
             else None
         )
         if (
@@ -543,12 +536,12 @@ def _transport_anomalies(
 
     anomalies: list[Anomaly] = []
     for _, row in current.iterrows():
-        node_id = cast(str, row["node_id"])
-        ring_id = cast("str | None", row["ring_id"])
-        max_loss_pct = _opt_float(row["max_loss_pct"])
-        total_queue_drops = _opt_float(row["total_queue_drops"]) or 0.0
-        total_crc_errors = _opt_float(row["total_crc_errors"]) or 0.0
-        all_up = _opt_float(row["all_up"])
+        node_id = opt_str(row["node_id"])
+        ring_id = opt_str(row["ring_id"])
+        max_loss_pct = opt_float(row["max_loss_pct"])
+        total_queue_drops = opt_float(row["total_queue_drops"]) or 0.0
+        total_crc_errors = opt_float(row["total_crc_errors"]) or 0.0
+        all_up = opt_float(row["all_up"])
         node_baseline = (
             baseline_by_node.loc[node_id]
             if not baseline.empty and node_id in baseline_by_node.index
@@ -742,17 +735,24 @@ def group_incidents(
         since they are explicitly *not* incidents.
     """
     backend = backend or get_backend()
-    site_ids = sorted({a.entity_id for a in anomalies if a.entity_type == "site"})
-    cell_ids = sorted({a.entity_id for a in anomalies if a.entity_type == "cell"})
+    site_ids = sorted(
+        {a.entity_id for a in anomalies if a.entity_type == "site" and a.entity_id is not None}
+    )
+    cell_ids = sorted(
+        {a.entity_id for a in anomalies if a.entity_type == "cell" and a.entity_id is not None}
+    )
     site_to_ring = _resolve_site_rings(site_ids, backend)
     cell_to_site, cell_to_ring = _resolve_cell_sites_and_rings(cell_ids, backend)
 
     def _ring_and_site(anomaly: Anomaly) -> tuple[str | None, str | None]:
         if anomaly.entity_type == "csr":
             return anomaly.ring_id, None
+        entity_id = anomaly.entity_id
+        if entity_id is None:
+            return None, None
         if anomaly.entity_type == "cell":
-            return cell_to_ring.get(anomaly.entity_id), cell_to_site.get(anomaly.entity_id)
-        return site_to_ring.get(anomaly.entity_id), anomaly.entity_id
+            return cell_to_ring.get(entity_id), cell_to_site.get(entity_id)
+        return site_to_ring.get(entity_id), entity_id
 
     by_ring: dict[str, list[Anomaly]] = {}
     site_ids_by_ring: dict[str, set[str]] = {}

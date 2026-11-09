@@ -34,6 +34,44 @@ from nih.config.constants import MAX_EVIDENCE_ROWS
 Verdict = Literal["supports", "contradicts", "neutral"]
 
 
+def nan_to_none(value: Any) -> Any:
+    """Convert a pandas/numpy null sentinel (`NaN`, `NaT`, `pd.NA`) to `None`.
+
+    Any tool that builds a typed pydantic model directly from a DataFrame row
+    (bypassing `make_evidence`'s generic NaN-safe `rows` path below) must pass
+    every column through this first. A bare `NaN` handed to a `str`/`int`
+    field raises a pydantic `ValidationError` instead of degrading to a
+    legitimate missing value -- e.g. a NULL-joined id column, or an
+    all-NULL column DuckDB/Spark can only type as a float.
+
+    Args:
+        value: A pandas scalar pulled from a DataFrame row.
+
+    Returns:
+        `None` if `value` is a null sentinel, else `value` unchanged.
+    """
+    if value is None:
+        return None
+    try:
+        if value != value:  # NaN/NaT are the only values unequal to themselves
+            return None
+    except TypeError:
+        pass
+    return value
+
+
+def opt_str(value: Any) -> str | None:
+    """`nan_to_none`, then coerce to `str` -- for an optional id/text field."""
+    value = nan_to_none(value)
+    return None if value is None else str(value)
+
+
+def opt_float(value: Any) -> float | None:
+    """`nan_to_none`, then coerce to `float` -- for an optional numeric field."""
+    value = nan_to_none(value)
+    return None if value is None else float(value)
+
+
 class TimeWindow(BaseModel):
     """An inclusive `[start, end]` time range a piece of evidence covers."""
 

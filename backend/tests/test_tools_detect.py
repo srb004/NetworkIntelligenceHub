@@ -448,6 +448,45 @@ def test_group_incidents_market_wide_merges_rings_and_attaches_core_alarm() -> N
     assert len(incident.core_evidence) == 1
 
 
+def test_detect_anomalies_nan_site_id_does_not_crash_and_yields_no_entity_id() -> None:
+    """A NULL-joined/all-NULL site_id column round-trips as NaN, not a crash (entity_id=None)."""
+    rows = [
+        _pm_row(AS_OF, "C1", float("nan"), sess_rel_total=200, sess_rel_abnormal=10),
+    ]
+    backend = DuckDBBackend.from_dataframes(
+        {"pm_cell_15min": pd.DataFrame(rows), "fact_transport_5m": _EMPTY_FACT_TRANSPORT_5M}
+    )
+
+    anomalies = detect_anomalies(AS_OF, backend=backend)
+
+    drop_anomalies = [a for a in anomalies if a.signal == "sess_drop_rate_pct"]
+    assert len(drop_anomalies) == 1
+    assert drop_anomalies[0].entity_id is None
+
+
+def test_group_incidents_tolerates_anomaly_with_no_entity_id() -> None:
+    """A None entity_id (NULL-joined row) doesn't break the sorted()-over-ids grouping step."""
+    anomalies = [
+        _rrc_anomaly("MKC021"),
+        Anomaly(
+            entity_type="site",
+            entity_id=None,
+            signal="sess_drop_rate_pct",
+            observed_value=5.0,
+            threshold=1.0,
+            severity="warning",
+            evidence_id="e-unscoped",
+        ),
+    ]
+    dim_site = pd.DataFrame([{"site_id": "MKC021", "ring_id": "R3"}])
+    backend = DuckDBBackend.from_dataframes({"dim_site": dim_site})
+
+    incidents, informational = group_incidents(anomalies, AS_OF, backend=backend)
+
+    assert informational == []
+    assert {i.ring_id for i in incidents} == {"R3", None}
+
+
 def test_group_incidents_two_rings_stays_per_ring_no_market_merge() -> None:
     """Below MARKET_WIDE_RING_THRESHOLD, incidents stay separate per ring."""
     anomalies = [_rrc_anomaly("MKC001"), _rrc_anomaly("MKC011")]

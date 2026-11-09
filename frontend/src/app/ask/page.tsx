@@ -52,8 +52,8 @@ function AnswerCard({ turn, onPickFollowUp }: { turn: AskTurn; onPickFollowUp: (
   if (!final) return null;
 
   return (
-    <Card>
-      <CardContent className="flex flex-col gap-3 py-3">
+    <Card className="max-w-[85%] min-w-0">
+      <CardContent className="flex min-w-0 flex-col gap-3 py-3">
         <div className="text-sm">{renderMinimalMarkdown(final.answer)}</div>
 
         {final.suggest_rca && (
@@ -103,22 +103,22 @@ export default function AskTheNetworkPage() {
   };
 
   return (
-    <div className="mx-auto flex h-[calc(100vh-7rem)] max-w-3xl flex-col gap-4">
-      <div className="flex-1 overflow-y-auto">
+    <div className="flex h-[calc(100vh-7rem)] w-full min-w-0 flex-col gap-4">
+      <div className="min-w-0 flex-1 overflow-y-auto">
         {turns.length === 0 && (
           <p className="py-16 text-center text-sm text-muted-foreground">
             Ask a question like &ldquo;Which other routers run 7.5.0?&rdquo;
           </p>
         )}
-        <div className="flex flex-col gap-4">
+        <div className="flex min-w-0 flex-col gap-4">
           {turns.map((turn) => (
-            <div key={turn.id} className="flex flex-col gap-2">
-              <div className="self-end rounded-xl bg-primary px-3 py-2 text-sm text-primary-foreground">
+            <div key={turn.id} className="flex min-w-0 flex-col gap-2">
+              <div className="max-w-[85%] self-end rounded-xl bg-primary px-3 py-2 text-sm break-words text-primary-foreground">
                 {turn.question}
               </div>
 
               {turn.status === "thinking" && (
-                <Card>
+                <Card className="max-w-[85%] min-w-0">
                   <CardContent className="flex flex-col gap-2 py-3">
                     <p className="flex items-center gap-2 text-sm text-muted-foreground">
                       <Loader2 className="size-3.5 animate-spin" />
@@ -130,7 +130,7 @@ export default function AskTheNetworkPage() {
               )}
 
               {turn.status === "error" && (
-                <Card className="border-destructive/30 bg-destructive/5">
+                <Card className="max-w-[85%] min-w-0 border-destructive/30 bg-destructive/5">
                   <CardContent className="py-3 text-sm text-destructive">{turn.error}</CardContent>
                 </Card>
               )}
@@ -141,7 +141,7 @@ export default function AskTheNetworkPage() {
         </div>
       </div>
 
-      <div className="flex gap-2">
+      <div className="flex w-full min-w-0 gap-2">
         <Input
           value={draft}
           onChange={(e) => setDraft(e.target.value)}

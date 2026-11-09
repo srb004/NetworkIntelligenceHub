@@ -86,6 +86,10 @@ export function getIncidents(asOf: string): Promise<IncidentsResponse> {
   return getJson<IncidentsResponse>("/api/incidents", { as_of: asOf });
 }
 
+export function getKbDocuments(asOf: string): Promise<ToolResult> {
+  return getJson<ToolResult>("/api/kb/documents", { as_of: asOf });
+}
+
 export function getKbSearch(query: string, asOf: string): Promise<ToolResult> {
   return getJson<ToolResult>("/api/kb/search", { q: query, as_of: asOf });
 }

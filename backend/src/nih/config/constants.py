@@ -273,6 +273,19 @@ SITE_HEALTH_CRITICAL_DROP_MULTIPLIER = 3.0
 CACHED_REPLAY_MIN_GAP_SECONDS = 0.15
 CACHED_REPLAY_MAX_GAP_SECONDS = 1.5
 
+# --- Ask the Network: list_incident_history (tt_tickets.priority vocabulary) ---
+# tt_tickets.priority is always one of P1-P4 (confirmed against the raw bronze
+# CSV) -- P1 critical ... P4 low, per the taxonomy's own severity convention.
+TICKET_PRIORITY_SEVERITY: dict[str, str] = {
+    "P1": "critical",
+    "P2": "high",
+    "P3": "medium",
+    "P4": "low",
+}
+# Rank used to pick the *worst* priority across a parent/duplicate ticket
+# group (lower number = more severe); an unrecognised value sorts last.
+TICKET_PRIORITY_RANK: dict[str, int] = {"P1": 1, "P2": 2, "P3": 3, "P4": 4}
+
 # --- M5-B: action_arbiter severity-aware recommendation ---
 # A weak/precursor signal (incident severity "warning", not "critical") with
 # a top-hypothesis confidence below this threshold recommends ACT-MONITOR-01
