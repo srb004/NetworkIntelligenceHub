@@ -10,7 +10,7 @@ Claude Code updates the Status column when a milestone completes.
 | M2 | Databricks data foundation: bronze → silver → gold + data-quality report | Analyze | ✅ Done |
 | M3 | Data access layer + as_of-safe agent tools (Databricks + DuckDB fallback) | Construct | ✅ Done |
 | M4 | Knowledge vault RAG | Construct | ✅ Done |
-| M5 | LangGraph multi-agent RCA + eval harness (RS-01..RS-07) | Construct | ⏳ Up next |
+| M5 | LangGraph multi-agent RCA + eval harness (RS-01..RS-07) | Construct | ⏳ In progress (M5-A done) |
 | M6 | FastAPI backend: REST + SSE agent stream + replay clock + Power BI config | Construct | ☐ |
 | M7 | Portal shell + Overview + Root Cause AI pages | Construct | ☐ |
 | M8 | Power BI: semantic model, report pages, embed in portal, replay streamer | Construct | ☐ |
@@ -216,6 +216,63 @@ the new retrieval-quality test against real embeddings). M5 (LangGraph agents) i
 
 **M5 Agents** – LangGraph graph per docs/02; streamed trace; deterministic action precondition checks;
 eval harness scores RS-01..RS-07 (root cause, action, avoided action) and writes a report. Target ≥ 6/7 with the hero correct.
+
+**M5-A ✅ (2026-11-09)** — `nih.agents` (`state`/`tooling`/`trace`/`validators`/`taxonomy`/`graph` +
+`nodes/{supervisor,ran_agent,transport_agent,change_agent,power_weather_agent,event_context_agent,
+core_agent,knowledge_agent,hypothesis_ranker,action_arbiter,report_writer}`) built and run end to end
+against the real DuckDB export and a real Azure OpenAI (`gpt-5-mini`) deployment — the graph diagram
+in `docs/02_architecture.md` is the actual compiled `StateGraph`, not a plan. 47 unit tests green
+(`just test`: 243 total, up from 210) plus one hero integration test
+(`backend/tests/test_hero_rca_integration.py`, `just test-integration`, real LLM + DuckDB, skips if
+either isn't configured).
+
+As_of safety (principle #2) is structural, not just convention: `tooling._strip_as_of` rebuilds every
+tool's pydantic args model with `as_of` removed and `extra="forbid"`, so a scripted LLM payload that
+still includes `as_of` fails validation before the handler runs; the real value is bound into the
+handler closure, with no parameter through which a caller-supplied one could ever reach it (tested
+both ways in `test_agents_tooling_asof.py`). Action eligibility (principle #3) stays 100%
+deterministic — a real tools-layer gap was found and designed around rather than patched into
+`tools/actions.py` (out of scope to modify): `check_action`/`rank_actions` discard the `Evidence`
+objects their internal checks compute, keeping only `evidence_id` strings that never resolve against
+a run's evidence store, so action-eligibility output is explicitly exempt from the citation validator
+(it's code output, not an LLM claim, and its `rule_text`/`observed_value`/`threshold` are already
+fully traceable without a citation). `rank_actions` itself documents that it does not pick
+"monitor vs. a real fix" by severity — `action_arbiter`'s own judgment call (prefer the lowest-risk
+eligible **non-monitor** action, falling back to `ACT-MONITOR-01` only when nothing else is eligible)
+is what keeps a risk-tier-0, always-eligible monitor action from silently winning every ranking.
+
+Three real correctness gaps were found and fixed by actually running the hero scenario against a real
+LLM, not just unit tests (dense LLM agent systems fail in ways only a real run surfaces): (1) a
+specialist's `HumanMessage` originally carried only the free-text question, no structured incident
+data — observed inventing a nonexistent `site_id="riverside"` from the question's wording instead of
+using the real `MKC021`/`R3` ids from the detected incident; fixed by passing the candidate incident's
+ring/sites/`top_symptoms` explicitly. (2) the supervisor's deterministic dispatch correction only
+force-included the taxonomy-mapped agent for the LLM's own (sometimes wrong) classification guess —
+observed a plausible-but-wrong "expected event load" guess silently starving `transport_agent`/
+`change_agent` of a dispatch even though the detected anomaly signals (`loss_pct`) are transport-domain
+by construction; fixed with `_SIGNAL_TO_AGENTS`, a deterministic raw-signal-to-agent map applied
+regardless of the LLM's L3 guess. (3) `_tool_message_summary` only surfaced each evidence item's
+aggregate `title`/`summary` (e.g. "16 changes"), never individual `rows` — a specialist literally could
+not name a specific suspect change/build from an aggregate count; fixed by rendering a capped sample of
+each evidence's rows into the tool-call transcript. `action_arbiter` was also hardened against an
+uncaught `ValueError` when a hypothesis' candidate actions need cell/link-grain targets the generic
+ring/site-based target resolution didn't supply (`_resolve_cells_for_sites` added; the whole
+assessment step wrapped in try/except, degrading to "no action assessed" rather than crashing).
+
+Confirmed against a real, saved hero run (`just rca --question "Riverside cluster is degrading during
+the concert. What is the root cause and what should we do?" --as-of "2026-10-30 19:15"`,
+`backend/data/runs/20261109T105106.json`): root cause **Transport / Router software / Software defect -
+QoS/queuing** (confidence 0.88), evidence citing `compare_rings` (R3 mean loss 2.93% at ≥91.2% util vs
+R4 0.01% at ≥85.4% — the control-group argument), `CHG-1027-014`/7.5.0 rollout + 14-CSR footprint
+(`get_sw_footprint`), and `KV-001`/KI-7712 + `KV-003`/`KV-004` (`search_knowledge`/`get_document`);
+recommended `ACT-CSR-QOS-01` with "Transport engineer sign-off + emergency CAB" approval;
+`ACT-STEER-01` rejected on all four preconditions (PRB 90.2% ≥ 70%, backhaul 99.7% ≥ 60%, 5 open
+alarms, blast radius 12 > 6); "Unplanned congestion" and "Radio unit failure" both dismissed as red
+herrings with reasons citing the same control-group/software-build evidence. **Flagged, not yet
+fixed:** the hypothesis ranker's exact L2/L3 call is LLM-dependent and was observed to vary run-to-run
+(e.g. "Degraded optic / CRC errors" or "Leased circuit" on two other runs, both plausible given the
+same alarm evidence but missing the control-group/change correlation) — iterative prompt tuning
+against the full RS-01..RS-07 set is explicitly M5-B/eval-harness work, not M5-A's.
 
 **M6 API** – endpoints per docs/02, SSE streaming, cached runs, OpenAPI docs, tests.
 

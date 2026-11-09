@@ -227,3 +227,8 @@ BM25_B = 0.75
 RRF_K = 60
 # search_knowledge default result count (M4 task spec).
 KB_DEFAULT_TOP_K = 5
+
+# --- M5: nih.agents (LangGraph multi-agent RCA team) ---
+# Per-specialist tool-calling loop budget (M5-A task spec: "e.g. 6"). Caps
+# runaway tool use and bounds worst-case latency/cost per investigation.
+MAX_TOOL_CALLS_PER_AGENT = 6

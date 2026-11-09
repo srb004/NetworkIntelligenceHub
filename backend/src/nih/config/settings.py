@@ -238,6 +238,15 @@ class Settings(BaseSettings):
         description="Power BI report id embedded in the portal's BI dashboard page.",
     )
 
+    # --- Agents (nih.agents, M5) ---
+    langsmith_tracing_enabled: bool = Field(
+        default=False,
+        description=(
+            "Toggle LangSmith/LangChain tracing for the RCA agent graph. Off by "
+            "default (CLAUDE.md: 'no data leaves except to Azure OpenAI')."
+        ),
+    )
+
     # --- Replay ---
     replay_default_as_of: str = Field(
         default=DEFAULT_REPLAY_AS_OF,

@@ -1,0 +1,222 @@
+"""Shared state and data contracts for the RCA LangGraph.
+
+Where this sits in the flow:
+    nih.agents.graph (StateGraph schema) -> every node in nih.agents.nodes
+    (reads/writes `InvestigationState`) -> nih.api (M6, serializes the final
+    state / streamed `TraceEvent`s for the UI).
+
+What it does:
+    Defines `InvestigationState` -- the one object threaded through the whole
+    graph -- plus every pydantic model it's built from: the supervisor's
+    dispatch decision, a specialist's `Finding`, a ranked `Hypothesis`, the
+    streamed `TraceEvent`, and the final `RCAReport`.
+
+Key domain notes:
+    - Only fields written concurrently by parallel (`Send`-fanned) specialist
+      nodes carry a reducer (`evidence`, `findings`, `trace`, `errors`); every
+      other field is written by exactly one sequential node and needs none
+      (LangGraph's default `LastValue` channel is correct for those).
+    - `evidence` is keyed by `evidence_id` so later nodes (hypothesis_ranker,
+      report_writer) can validate a claim's citations with an O(1) lookup
+      against `nih.agents.validators`.
+"""
+
+from __future__ import annotations
+
+import operator
+from datetime import datetime
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from nih.tools.actions import ActionAssessment
+from nih.tools.evidence import Evidence, Verdict
+
+# The seven specialist node names the supervisor may dispatch to -- matches
+# docs/02_architecture.md's "Agent design" section and taxonomy.csv's
+# distinct `routed_to_agent` values (excluding "triage", which short-circuits
+# before any specialist is dispatched).
+SPECIALIST_AGENT_NAMES: tuple[str, ...] = (
+    "ran_agent",
+    "transport_agent",
+    "change_agent",
+    "power_weather_agent",
+    "event_context_agent",
+    "core_agent",
+    "knowledge_agent",
+)
+
+
+class IncidentRef(BaseModel):
+    """The candidate incident an investigation is scoped to, if any."""
+
+    incident_id: str | None = None
+    ring_id: str | None = None
+    site_ids: list[str] = Field(default_factory=list)
+    scope: Literal["ring", "market"] = "ring"
+    top_symptoms: list[str] = Field(default_factory=list)
+
+
+class RequestContext(BaseModel):
+    """The investigation's immutable inputs."""
+
+    question: str
+    as_of: datetime
+    incident: IncidentRef | None = None
+
+
+class DispatchDecision(BaseModel):
+    """The supervisor's structured-output taxonomy classification + routing call.
+
+    `agents_to_dispatch` is the LLM's *proposal*; `supervisor.py` always
+    corrects it against the taxonomy table and the "always include
+    knowledge_agent + event_context_agent for a real incident" rule before
+    it becomes `InvestigationState.assignments` -- this field is never used
+    un-validated.
+    """
+
+    l1_domain: str | None = None
+    l2_subdomain: str | None = None
+    l3_failure_mode_guess: str | None = None
+    agents_to_dispatch: list[str] = Field(default_factory=list)
+    reasoning: str
+
+
+class Finding(BaseModel):
+    """One cited claim a specialist agent makes, extracted from its tool-calling turn."""
+
+    finding_id: str
+    agent_name: str
+    claim: str
+    evidence_ids: list[str] = Field(default_factory=list)
+    direction: Verdict
+    subject: str
+    confidence: float = Field(ge=0.0, le=1.0)
+
+
+class Hypothesis(BaseModel):
+    """One ranked root-cause candidate, including dismissed alternatives (red herrings)."""
+
+    hypothesis_id: str
+    l1_domain: str
+    l2_subdomain: str
+    l3_failure_mode: str
+    root_cause_object: str
+    confidence: float = Field(ge=0.0, le=1.0)
+    supporting_evidence_ids: list[str] = Field(default_factory=list)
+    contradicting_evidence_ids: list[str] = Field(default_factory=list)
+    narrative: str
+    dismissed: bool = False
+    dismissed_reason: str | None = None
+
+
+class TraceEvent(BaseModel):
+    """One streamed event describing graph/node/tool progress, for the live UI trace."""
+
+    ts: datetime
+    node: str
+    kind: Literal[
+        "started", "tool_call", "tool_result", "finding", "decision", "completed", "error"
+    ]
+    message: str
+    evidence_ids: list[str] = Field(default_factory=list)
+
+
+class AgentError(BaseModel):
+    """A degraded (non-fatal) failure recorded against one node."""
+
+    node: str
+    message: str
+    ts: datetime
+
+
+class TimelineEntry(BaseModel):
+    """One step in the report's propagation/timeline narrative."""
+
+    ts_local: datetime
+    description: str
+    evidence_ids: list[str] = Field(default_factory=list)
+
+
+class EvidenceRow(BaseModel):
+    """One row of the report's evidence table -- a thin projection of `Evidence`."""
+
+    evidence_id: str
+    title: str
+    summary: str
+    verdict: Verdict | None
+    tool_name: str
+
+
+class RecommendedAction(BaseModel):
+    """The action_arbiter's single recommendation, built from a deterministic `ActionAssessment`."""
+
+    action_id: str
+    action_name: str
+    rationale: str
+    approval_required: str
+    risk_tier: int
+    blast_radius_limit: str
+
+
+class RejectedAction(BaseModel):
+    """One action the arbiter considered and rejected, with a code-derived reason."""
+
+    action_id: str
+    action_name: str
+    reason: str
+
+
+class RCAReport(BaseModel):
+    """The final deliverable: a cited, structured root-cause-analysis report."""
+
+    incident_id: str | None
+    summary: str
+    root_cause: Hypothesis
+    propagation_timeline: list[TimelineEntry] = Field(default_factory=list)
+    evidence_table: list[EvidenceRow] = Field(default_factory=list)
+    red_herrings: list[Hypothesis] = Field(default_factory=list)
+    recommended_action: RecommendedAction | None = None
+    rejected_actions: list[RejectedAction] = Field(default_factory=list)
+    customer_impact_summary: str
+    markdown: str
+    generated_at: datetime
+
+
+def merge_evidence(a: dict[str, Evidence], b: dict[str, Evidence]) -> dict[str, Evidence]:
+    """Reducer: union two evidence dicts, keyed by `evidence_id`.
+
+    Used as the `InvestigationState.evidence` channel's reducer so evidence
+    gathered by parallel (`Send`-fanned) specialists merges instead of one
+    branch clobbering another's.
+    """
+    return {**a, **b}
+
+
+class InvestigationState(BaseModel):
+    """The one object threaded through every node of the RCA `StateGraph`.
+
+    Fields written by exactly one sequential node (`triage`, `assignments`,
+    `hypotheses`, `action_assessments`, `report`) use LangGraph's default
+    last-write-wins channel. Fields written concurrently by parallel
+    specialists (`evidence`, `findings`, `trace`, `errors`) carry an explicit
+    reducer so every branch's contribution survives the fan-in.
+    """
+
+    model_config = ConfigDict(arbitrary_types_allowed=True)
+
+    request: RequestContext
+    triage: DispatchDecision | None = None
+    assignments: list[str] = Field(default_factory=list)
+    current_agent: str | None = None
+
+    evidence: Annotated[dict[str, Evidence], merge_evidence] = Field(default_factory=dict)
+    findings: Annotated[list[Finding], operator.add] = Field(default_factory=list)
+    hypotheses: list[Hypothesis] = Field(default_factory=list)
+    action_assessments: list[ActionAssessment] = Field(default_factory=list)
+    recommended_action_id: str | None = None
+    action_rationale: str | None = None
+    report: RCAReport | None = None
+
+    trace: Annotated[list[TraceEvent], operator.add] = Field(default_factory=list)
+    errors: Annotated[list[AgentError], operator.add] = Field(default_factory=list)

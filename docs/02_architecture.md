@@ -37,16 +37,80 @@
 | Frontend | Next.js App Router, TS strict, Tailwind, shadcn/ui, ECharts, React Flow, map | Layout follows the reference admin template: left sidebar, KPI cards, charts, tables. |
 | BI | Power BI PPU, DirectQuery to Databricks, auto page refresh | Embed for your organization; presenter signs in (MSAL); token type Aad. |
 
-## Agent design (LangGraph)
-- **Supervisor / triage**: reads the question, incident and as_of; classifies with `reference/taxonomy.csv`; dispatches agents.
-- **Domain agents** (from the taxonomy `routed_to_agent` column): `ran_agent`, `transport_agent`, `change_agent`,
-  `power_weather_agent`, `event_context_agent`, `core_agent`.
-- **knowledge_agent**: RAG over the vault (release notes, MOPs, post-mortems).
-- **hypothesis_ranker**: merges evidence, scores hypotheses, explicitly tests red herrings / look-alikes.
-- **action_arbiter**: maps the root cause to `action_catalog`, checks preconditions **deterministically**
-  (e.g. steering needs target backhaul < 60%, no transport alarms), and outputs the action plus approval required.
-- **report_writer**: produces the RCA report (summary, timeline, evidence with citations, impact, action).
-- Shared state: incident, as_of, evidence[], hypotheses[], trace[]. Every step is streamed to the UI.
+## Agent design (LangGraph) — M5-A
+
+`backend/src/nih/agents/` is a LangGraph 1.x `StateGraph` over `InvestigationState`
+(`request`, `triage`, `assignments`, `evidence: dict[evidence_id, Evidence]`, `findings[]`,
+`hypotheses[]`, `action_assessments[]`, `recommended_action_id`, `action_rationale`, `report`,
+`trace[]`, `errors[]`). Actual compiled graph (`nih.agents.graph.build_graph()`):
+
+```mermaid
+graph TD
+    START([START]) --> supervisor
+
+    supervisor -->|Send, parallel fan-out| ran_agent
+    supervisor -->|Send, parallel fan-out| transport_agent
+    supervisor -->|Send, parallel fan-out| change_agent
+    supervisor -->|Send, parallel fan-out| power_weather_agent
+    supervisor -->|Send, parallel fan-out| event_context_agent
+    supervisor -->|Send, parallel fan-out| core_agent
+    supervisor -->|Send, parallel fan-out| knowledge_agent
+    supervisor -->|no incident detected| hypothesis_ranker
+
+    ran_agent --> hypothesis_ranker
+    transport_agent --> hypothesis_ranker
+    change_agent --> hypothesis_ranker
+    power_weather_agent --> hypothesis_ranker
+    event_context_agent --> hypothesis_ranker
+    core_agent --> hypothesis_ranker
+    knowledge_agent --> hypothesis_ranker
+
+    hypothesis_ranker --> action_arbiter --> report_writer --> END([END])
+```
+
+- **supervisor** (`nodes/supervisor.py`): if no incident was given, calls `detect_anomalies`/
+  `group_incidents` directly in Python (never an LLM tool); classifies the candidate incident against
+  `reference/taxonomy.csv` via one structured-output call (`DispatchDecision`); then
+  **deterministically corrects** the LLM's proposed dispatch list — forces in the agent the taxonomy
+  maps the chosen L3 to, forces in every agent `_SIGNAL_TO_AGENTS` maps the incident's own detected
+  `top_symptoms` to (the raw anomaly signal, not a guess, so a plausible-but-wrong first classification
+  like "expected event load" can't silently starve `transport_agent`/`change_agent` of a dispatch),
+  and always forces in `knowledge_agent` + `event_context_agent` for any real incident.
+- **Specialists** (`ran_agent`, `transport_agent`, `change_agent`, `power_weather_agent`,
+  `event_context_agent`, `core_agent`, `knowledge_agent`): dispatched in parallel via `Send`, each a
+  thin wrapper around the shared `nodes/_specialist_base.run_specialist` engine — Phase 1 is a manual,
+  budget-capped (`MAX_TOOL_CALLS_PER_AGENT=6`) `bind_tools` loop over its own
+  `tooling.AGENT_TOOL_ALLOWLIST` entry; Phase 2 is one `with_structured_output(SpecialistFindings)`
+  call extracting cited `Finding`s from the turn's transcript (two LLM calls, not one —
+  `with_structured_output` cannot share one model instance with an open-ended tool-calling loop in the
+  installed langchain-openai version). Each tool's `as_of` field is stripped from the LLM-facing
+  schema and bound via closure (`tooling._strip_as_of`/`_make_handler`) — the LLM cannot see or
+  override the replay clock; a scripted payload that still includes `as_of` fails pydantic validation
+  before the handler runs. A specialist's exception degrades to one `AgentError` + empty findings, it
+  never crashes the graph.
+- **hypothesis_ranker** (`nodes/hypothesis_ranker.py`): one structured-output call merges every
+  specialist's findings into ranked `Hypothesis` candidates, explicitly testing and dismissing
+  plausible alternatives (red herrings) with a reason; `nih.agents.validators.drop_uncited_claims`
+  then drops/trims any hypothesis whose cited evidence_ids don't actually resolve against
+  `state.evidence`.
+- **action_arbiter** (`nodes/action_arbiter.py`): **fully deterministic** — `nih.tools.actions.
+  rank_actions(top_hypothesis.l3_failure_mode, targets, as_of)` is the only source of truth for
+  eligibility; the arbiter prefers the lowest-risk-tier eligible **non-monitor** action (never a naive
+  "take the top of `rank_actions`", which would always be the always-eligible, risk-tier-0
+  `ACT-MONITOR-01`), falling back to monitor-only when nothing else is eligible. Actions are also
+  assessed for every **dismissed** alternative hypothesis, so an "obvious" wrong fix (e.g.
+  `ACT-STEER-01` for a congestion look-alike) still shows up, correctly rejected, in the final report.
+  The LLM is invoked only to narrate *why* the already-eligible recommendation makes sense — it never
+  sees or can alter `eligible`.
+- **report_writer** (`nodes/report_writer.py`): one structured-output call for narrative-only fields
+  (summary, propagation timeline, customer impact); the evidence table, red herrings, and
+  recommended/rejected actions are a pure, deterministic projection of state already computed upstream.
+  Markdown is rendered without any further LLM call.
+- **Trace**: every node/tool call emits a `TraceEvent` (`nih.agents.trace.append_trace`) into both the
+  node's own returned `trace` list (the authoritative record, merged via `InvestigationState.trace`'s
+  reducer) and, best-effort, LangGraph's live stream writer (`stream_mode="custom"`) — the same shape
+  M6's SSE endpoint forwards unchanged. `nih.agents.graph.run_investigation`/`stream_investigation`
+  are the public entrypoints; `scripts/run_rca.py` (`just rca`) drives both.
 
 ## Key cross-cutting rules
 `as_of` filtering in every tool · UTC vs local normalisation · read-only SQL · eval schema isolated ·

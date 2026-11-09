@@ -61,6 +61,13 @@ build-kb:
 detection-report:
     cd backend && uv run python ../tests/eval/detection_report.py
 
+# Run one RCA investigation: `just rca --question "..." --as-of "2026-10-30 19:15"`.
+# Prints the live agent trace, then the markdown report, and saves the full
+# result JSON to backend/data/runs/<timestamp>.json (gitignored). Never reads
+# qih_telecom_synthetic_v1/eval/.
+rca *args:
+    cd backend && uv run python ../scripts/run_rca.py {{args}}
+
 # Start the FastAPI backend with auto-reload.
 run-api:
     cd backend && uv run uvicorn nih.api.main:app --reload
