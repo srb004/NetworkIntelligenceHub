@@ -1,21 +1,21 @@
 "use client";
 
 /**
- * The finished RCA report: root cause + confidence, discriminator scorecard,
- * evidence cards, dismissed red herrings, recommended/rejected actions,
- * markdown export.
+ * Condensed RCA report: root cause + confidence, 3-5 key findings, and an
+ * "Open full report" button that opens ReportModal (Summary/Evidence/Actions/
+ * Timeline/Ruled out tabs) for the full read. Keeps the default view scannable
+ * without a wall of evidence/actions text; the modal is where the detail lives.
  */
 
-import { Download } from "lucide-react";
+import { Download, Maximize2 } from "lucide-react";
+import { useState } from "react";
 
-import { ActionCard } from "@/components/rca/action-card";
-import { DiscriminatorScorecard } from "@/components/rca/discriminator-scorecard";
-import { EvidenceCard } from "@/components/rca/evidence-card";
+import { ReportModal } from "@/components/rca/report-modal";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Separator } from "@/components/ui/separator";
-import type { Evidence, RCAReport } from "@/lib/types";
+import { buildKeyFindings } from "@/lib/key-findings";
+import type { Evidence, RCAReport, TraceEvent } from "@/lib/types";
 
 function confidenceVariant(confidence: number): "success" | "warning" | "destructive" {
   if (confidence >= 0.75) return "success";
@@ -36,12 +36,16 @@ function downloadMarkdown(filename: string, content: string) {
 interface ReportPanelProps {
   report: RCAReport;
   evidence: Record<string, Evidence>;
+  trace: TraceEvent[];
 }
 
-export function ReportPanel({ report, evidence }: ReportPanelProps) {
+export function ReportPanel({ report, evidence, trace }: ReportPanelProps) {
+  const [modalOpen, setModalOpen] = useState(false);
+  const keyFindings = buildKeyFindings(report);
+
   return (
-    <div className="flex flex-col gap-4">
-      <Card className="border-l-4 border-l-indigo-500">
+    <div className="mx-auto flex max-w-[75ch] flex-col gap-4 text-[15px] leading-[1.6]">
+      <Card className="border-l-4 border-l-primary">
         <CardHeader className="flex-row items-start justify-between space-y-0">
           <div>
             <CardTitle className="text-sm text-foreground">
@@ -65,55 +69,30 @@ export function ReportPanel({ report, evidence }: ReportPanelProps) {
             </Button>
           </div>
         </CardHeader>
-        <CardContent className="flex flex-col gap-2 text-sm">
-          <p>{report.summary}</p>
-          <p className="text-xs text-muted-foreground">{report.root_cause.narrative}</p>
-          {report.customer_impact_summary && (
-            <p className="text-xs italic text-muted-foreground">
-              Customer impact: {report.customer_impact_summary}
-            </p>
-          )}
+        <CardContent className="flex flex-col gap-3 text-sm">
+          <ul className="flex flex-col gap-1.5 text-sm">
+            {keyFindings.map((finding, i) => (
+              <li key={i} className="flex gap-2">
+                <span className="mt-1 size-1.5 shrink-0 rounded-full bg-primary" />
+                <span>{finding}</span>
+              </li>
+            ))}
+          </ul>
         </CardContent>
       </Card>
 
-      <DiscriminatorScorecard results={report.discriminator_scorecard} />
+      <Button className="w-fit" onClick={() => setModalOpen(true)}>
+        <Maximize2 className="size-3.5" />
+        Open full report
+      </Button>
 
-      <div className="flex flex-col gap-2">
-        <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-          Evidence
-        </p>
-        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          {report.evidence_table.map((row) => (
-            <EvidenceCard key={row.evidence_id} row={row} evidence={evidence[row.evidence_id]} />
-          ))}
-        </div>
-      </div>
-
-      {report.red_herrings.length > 0 && (
-        <div className="flex flex-col gap-2">
-          <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-            Dismissed red herrings
-          </p>
-          {report.red_herrings.map((h) => (
-            <div
-              key={h.hypothesis_id}
-              className="rounded-lg border border-border bg-muted/30 p-2 text-xs"
-            >
-              <p className="font-semibold">{h.l3_failure_mode}</p>
-              <p className="text-muted-foreground">{h.dismissed_reason ?? h.narrative}</p>
-            </div>
-          ))}
-        </div>
-      )}
-
-      <Separator />
-
-      <div>
-        <p className="mb-2 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-          Recommended action
-        </p>
-        <ActionCard recommended={report.recommended_action} rejected={report.rejected_actions} />
-      </div>
+      <ReportModal
+        open={modalOpen}
+        onOpenChange={setModalOpen}
+        report={report}
+        evidence={evidence}
+        trace={trace}
+      />
     </div>
   );
 }

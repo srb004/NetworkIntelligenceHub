@@ -37,6 +37,8 @@ def test_overview_returns_kpis_trend_and_sites_for_the_hero_moment() -> None:
     assert body["kpis"]["open_incidents"] >= 1
     assert body["sites"]
     assert body["trend"]
+    assert len(body["history"]["open_incidents_sparkline"]) == 7
+    assert body["history"]["open_incidents_sparkline"][-1] == body["kpis"]["open_incidents"]
 
 
 def test_incidents_lists_the_hero_candidate_incident() -> None:

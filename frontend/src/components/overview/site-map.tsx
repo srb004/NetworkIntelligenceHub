@@ -3,6 +3,8 @@
 /**
  * Site map panel: live OpenStreetMap tiles when online, a plain SVG scatter
  * fallback otherwise (per docs/04_demo_storyline.md's offline-safe demo rule).
+ * The tile view (site-map-leaflet.tsx) is imperative Leaflet, not react-leaflet --
+ * see that module's docstring for why.
  */
 
 import dynamic from "next/dynamic";

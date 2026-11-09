@@ -76,6 +76,20 @@ export interface TrendPoint {
   avg_loss_pct: number | null;
 }
 
+/** Per-KPI 6h sparkline (oldest first, 7 points) + same-hour-yesterday baseline. */
+export interface KpiHistory {
+  open_incidents_sparkline: number[];
+  degraded_sites_sparkline: number[];
+  active_alarms_sparkline: number[];
+  avg_drop_pct_sparkline: (number | null)[];
+  avg_loss_pct_sparkline: (number | null)[];
+  yesterday_open_incidents: number;
+  yesterday_degraded_sites: number;
+  yesterday_active_alarms: number;
+  yesterday_avg_drop_pct: number | null;
+  yesterday_avg_loss_pct: number | null;
+}
+
 export interface SitePoint {
   site_id: string;
   ring_id: string | null;
@@ -89,6 +103,7 @@ export interface SitePoint {
 
 export interface OverviewResponse {
   kpis: KpiSummary;
+  history: KpiHistory;
   trend: TrendPoint[];
   sites: SitePoint[];
 }

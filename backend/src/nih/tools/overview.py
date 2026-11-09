@@ -5,12 +5,13 @@ Where this sits in the flow:
     (`GET /api/overview`) -> the portal's Overview page (M7).
 
 What it does:
-    Three as_of-safe, read-only functions over the dense per-site-per-15-min
+    Four as_of-safe, read-only functions over the dense per-site-per-15-min
     health mart: `get_kpi_summary` (market-wide counts and averages at the
-    latest visible interval), `get_trend_series` (market-wide drop%/loss%
-    averaged per interval over a lookback window), and `get_site_points`
-    (one row per site at its latest visible interval, with a derived health
-    status for map colouring).
+    latest visible interval), `get_kpi_history` (per-KPI 6h sparkline + same-
+    hour-yesterday baseline, for the Overview KPI cards), `get_trend_series`
+    (market-wide drop%/loss% averaged per interval over a lookback window),
+    and `get_site_points` (one row per site at its latest visible interval,
+    with a derived health status for map colouring).
 
 Key domain notes:
     - Every query filters `ts_local <= :as_of` -- the mart is already dense
@@ -45,8 +46,14 @@ from nih.config.constants import (
 from nih.data.base import DataBackend
 from nih.data.errors import DataUnavailableError
 from nih.data.factory import get_backend
+from nih.tools.detect import detect_anomalies, group_incidents
 
 logger = logging.getLogger(__name__)
+
+# Sparkline width for the Overview KPI cards: a trailing 6h, sampled hourly
+# (7 points inclusive of `as_of`'s own hour).
+_SPARKLINE_LOOKBACK_HOURS = 6
+_YESTERDAY_LOOKBACK_HOURS = 24
 
 HealthStatus = str  # "healthy" | "degraded" | "critical"
 
@@ -63,6 +70,26 @@ class KpiSummary(BaseModel):
     root_cause_groups: int
     avg_drop_pct: float | None
     avg_loss_pct: float | None
+
+
+class KpiHistory(BaseModel):
+    """Per-KPI sparkline + day-over-day baseline for the Overview page's KPI cards.
+
+    Each `*_sparkline` is 7 hourly samples, oldest first, ending at `as_of`'s own
+    hour. Each `yesterday_*` is the same KPI sampled at `as_of` minus 24h, the
+    baseline the UI computes a "vs same hour yesterday" delta against.
+    """
+
+    open_incidents_sparkline: list[int]
+    degraded_sites_sparkline: list[int]
+    active_alarms_sparkline: list[int]
+    avg_drop_pct_sparkline: list[float | None]
+    avg_loss_pct_sparkline: list[float | None]
+    yesterday_open_incidents: int
+    yesterday_degraded_sites: int
+    yesterday_active_alarms: int
+    yesterday_avg_drop_pct: float | None
+    yesterday_avg_loss_pct: float | None
 
 
 class TrendPoint(BaseModel):
@@ -275,4 +302,77 @@ def get_kpi_summary(
         root_cause_groups=root_cause_groups,
         avg_drop_pct=avg_drop_pct,
         avg_loss_pct=avg_loss_pct,
+    )
+
+
+_KpiSnapshot = tuple[int, int, int, float | None, float | None]
+
+
+def _kpi_snapshot_at(ts: datetime, backend: DataBackend) -> _KpiSnapshot:
+    """One timestamp's (open_incidents, degraded_sites, active_alarms, avg_drop_pct, avg_loss_pct).
+
+    Shared by `get_kpi_history`'s sparkline and yesterday-baseline samples --
+    re-derives each count the same way `get_kpi_summary` does for the live
+    reading, plus a fresh `detect_anomalies`/`group_incidents` pass (the same
+    functions `nih.api.routers.overview` already calls) for `open_incidents`,
+    since that count isn't carried in the mart itself.
+    """
+    anomalies = detect_anomalies(ts, backend=backend)
+    incidents, _informational = group_incidents(anomalies, ts, backend=backend)
+    df = _latest_rows_per_site(ts, backend)
+    if df.empty:
+        return len(incidents), 0, 0, None, None
+
+    degraded_sites = int((df.apply(_site_health, axis=1) != "healthy").sum())
+    active_alarms = int(df["alarm_count_total"].sum())
+    total_volume = df["dl_volume_gb"].sum()
+    avg_drop_pct = (
+        float((df["sess_drop_rate_pct"] * df["dl_volume_gb"]).sum() / total_volume)
+        if total_volume
+        else None
+    )
+    avg_loss_pct = (
+        float((df["csr_uplink_loss_pct"] * df["dl_volume_gb"]).sum() / total_volume)
+        if total_volume
+        else None
+    )
+    return len(incidents), degraded_sites, active_alarms, avg_drop_pct, avg_loss_pct
+
+
+def get_kpi_history(as_of: datetime, backend: DataBackend | None = None) -> KpiHistory:
+    """Per-hour KPI history for the Overview page's sparklines and day-over-day deltas.
+
+    Samples `_kpi_snapshot_at` at 7 hourly timestamps trailing `as_of` (oldest
+    first, for the sparkline) plus one more 24h back (the "same hour
+    yesterday" delta baseline the UI computes its ▲/▼ arrows against).
+
+    Re-running anomaly detection at 8 timestamps per request is a deliberate
+    simplicity trade-off sized for this demo's data volume -- not a caching
+    strategy a production deployment would want.
+
+    Args:
+        as_of: Replay clock; no data after this instant is read at any
+            sampled timestamp.
+        backend: Data backend to query. Defaults to `get_backend()`.
+
+    Returns:
+        The `KpiHistory` for the Overview page's KPI cards.
+    """
+    backend = backend or get_backend()
+    hours = range(_SPARKLINE_LOOKBACK_HOURS, -1, -1)
+    hourly_timestamps = [as_of - timedelta(hours=h) for h in hours]
+    samples = [_kpi_snapshot_at(ts, backend) for ts in hourly_timestamps]
+    yesterday = _kpi_snapshot_at(as_of - timedelta(hours=_YESTERDAY_LOOKBACK_HOURS), backend)
+
+    return KpiHistory(
+        open_incidents_sparkline=[s[0] for s in samples],
+        degraded_sites_sparkline=[s[1] for s in samples],
+        active_alarms_sparkline=[s[2] for s in samples],
+        avg_drop_pct_sparkline=[s[3] for s in samples],
+        avg_loss_pct_sparkline=[s[4] for s in samples],
+        yesterday_open_incidents=yesterday[0],
+        yesterday_degraded_sites=yesterday[1],
+        yesterday_active_alarms=yesterday[2],
+        yesterday_avg_drop_pct=yesterday[3],
+        yesterday_avg_loss_pct=yesterday[4],
     )

@@ -41,7 +41,7 @@ class DemoMoment(BaseModel):
 DEMO_MOMENTS: tuple[DemoMoment, ...] = (
     DemoMoment(
         key="pre-upgrade-baseline",
-        label="17 Oct 21:00 — Pre-upgrade baseline",
+        label="17 Oct 21:00 — Busy concert, no fault",
         as_of=datetime(2026, 10, 17, 21, 0),
         description=(
             "Expected event-load evening at the same venue, before the CSR-OS 7.5.0 "
@@ -50,26 +50,36 @@ DEMO_MOMENTS: tuple[DemoMoment, ...] = (
     ),
     DemoMoment(
         key="early-signal",
-        label="28 Oct — Catch it early",
-        as_of=datetime(2026, 10, 28, 18, 0),
+        label="28 Oct 21:30 — Early warning",
+        as_of=datetime(2026, 10, 28, 21, 30),
         description=(
             "A weak, pre-incident signal on the 7.5.0-upgraded routers, well before "
             "the sell-out concert -- proactive detection, not reactive."
         ),
     ),
     DemoMoment(
-        key="hero-overview",
-        label="30 Oct 18:30 — Riverside degrading",
+        key="concert-onset",
+        label="30 Oct 18:30 — Concert starts, degradation begins",
         as_of=datetime(2026, 10, 30, 18, 30),
         description="KPI cards turn amber as drop rate and transport loss start rising.",
     ),
     DemoMoment(
-        key="hero-incident",
-        label="30 Oct 19:15 — Hero incident (INC-1016)",
+        key="concert-night",
+        label="30 Oct 19:15 — Concert night, Riverside",
         as_of=datetime(2026, 10, 30, 19, 15),
         description=(
             "The full Riverside cluster degradation: root cause, evidence, dismissed "
             "red herrings, and the action arbiter's recommendation."
+        ),
+    ),
+    DemoMoment(
+        key="steering-decision",
+        label="30 Oct 21:15 — Steering decision",
+        as_of=datetime(2026, 10, 30, 21, 15),
+        description=(
+            "The action arbiter rejects the 'obvious' traffic-steering fix -- the "
+            "candidate neighbour cells share the same defective ring -- and recommends "
+            "a rollback or QoS workaround instead, pending transport engineer sign-off."
         ),
     ),
 )

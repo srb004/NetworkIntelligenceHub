@@ -29,12 +29,12 @@ const KIND_ICON: Record<TraceEventKind, React.ComponentType<{ className?: string
 
 const KIND_COLOR: Record<TraceEventKind, string> = {
   started: "text-muted-foreground",
-  tool_call: "text-indigo-500",
-  tool_result: "text-indigo-500",
-  finding: "text-amber-500",
-  decision: "text-sky-500",
-  completed: "text-emerald-500",
-  error: "text-red-500",
+  tool_call: "text-primary",
+  tool_result: "text-primary",
+  finding: "text-warning",
+  decision: "text-primary",
+  completed: "text-healthy",
+  error: "text-destructive",
 };
 
 interface AgentGroup {

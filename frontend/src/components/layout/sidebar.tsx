@@ -21,6 +21,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 
+import { Logo, LogoMark } from "@/components/brand/logo-mark";
 import { cn } from "@/lib/utils";
 
 interface NavItem {
@@ -63,12 +64,13 @@ export function Sidebar() {
         collapsed ? "w-14" : "w-56",
       )}
     >
-      <div className="flex items-center justify-between px-3 py-3">
-        {!collapsed && (
-          <span className="truncate text-sm font-semibold tracking-tight">
-            Network Intelligence Hub
-          </span>
+      <div
+        className={cn(
+          "flex px-3 py-3",
+          collapsed ? "flex-col items-center gap-2" : "items-center justify-between",
         )}
+      >
+        {collapsed ? <LogoMark className="size-5 shrink-0 text-primary" /> : <Logo />}
         <button
           type="button"
           aria-label={collapsed ? "Expand sidebar" : "Collapse sidebar"}

@@ -42,6 +42,21 @@ function siteRangeLabel(siteIds: string[]): string {
 }
 
 /**
+ * Human, demo-facing incident label -- never the internal `incident_id`
+ * (e.g. "CAND-R3-..."), per the product rule of hiding candidate-incident ids
+ * from the UI. e.g. "Riverside East · 8 sites · since 18:30".
+ */
+function humanIncidentLabel(incident: CandidateIncident): string {
+  const scopeLabel =
+    incident.scope === "market"
+      ? `Rings ${incident.rings.join(", ")}`
+      : `Ring ${incident.ring_id ?? "unknown"}`;
+  const siteCount = incident.site_ids.length;
+  const since = incident.start_local.slice(11, 16);
+  return `${scopeLabel} · ${siteCount} site${siteCount === 1 ? "" : "s"} · since ${since}`;
+}
+
+/**
  * Build a natural-language investigate question from a candidate incident,
  * instead of pre-filling the internal `incident_id` (e.g. "CAND-R3-...")
  * into the question box.
@@ -82,7 +97,7 @@ export function IncidentsTable({ incidents }: { incidents: CandidateIncident[] }
         <tbody>
           {incidents.map((incident) => (
             <tr key={incident.incident_id} className="border-b border-border/60 last:border-0">
-              <td className="py-2 pr-4 font-mono text-xs">{incident.incident_id}</td>
+              <td className="py-2 pr-4 text-xs">{humanIncidentLabel(incident)}</td>
               <td className="py-2 pr-4">{incident.ring_id ?? incident.rings.join(", ")}</td>
               <td className="py-2 pr-4">
                 <Badge variant={severityVariant(incident.severity)}>{incident.severity}</Badge>
@@ -93,11 +108,13 @@ export function IncidentsTable({ incidents }: { incidents: CandidateIncident[] }
               </td>
               <td className="py-2 text-right">
                 <Button
+                  variant="default"
                   size="sm"
                   onClick={() => {
                     const params = new URLSearchParams({
                       incident_id: incident.incident_id,
                       question: buildInvestigateQuestion(incident),
+                      incident_label: humanIncidentLabel(incident),
                     });
                     router.push(`/rca?${params.toString()}`);
                   }}

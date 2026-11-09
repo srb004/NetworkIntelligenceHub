@@ -45,10 +45,8 @@ export default function AskTheNetworkPage() {
                 {turn.question}
               </div>
               {turn.error && (
-                <Card className="border-red-500/30 bg-red-500/5">
-                  <CardContent className="py-3 text-sm text-red-600 dark:text-red-400">
-                    {turn.error}
-                  </CardContent>
+                <Card className="border-destructive/30 bg-destructive/5">
+                  <CardContent className="py-3 text-sm text-destructive">{turn.error}</CardContent>
                 </Card>
               )}
               {turn.answer && (
@@ -92,7 +90,7 @@ export default function AskTheNetworkPage() {
                       </div>
                     )}
                     {turn.answer.warnings.length > 0 && (
-                      <p className="text-xs text-amber-600 dark:text-amber-400">
+                      <p className="text-xs text-warning">
                         {turn.answer.warnings.join(" ")}
                       </p>
                     )}

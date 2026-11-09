@@ -21,7 +21,8 @@ from pydantic import BaseModel
 from nih.api.deps import get_data_backend
 from nih.data.base import DataBackend
 from nih.tools.detect import detect_anomalies, group_incidents
-from nih.tools.overview import KpiSummary, SitePoint, TrendPoint, get_kpi_summary
+from nih.tools.overview import KpiHistory, KpiSummary, SitePoint, TrendPoint, get_kpi_summary
+from nih.tools.overview import get_kpi_history as _get_kpi_history
 from nih.tools.overview import get_site_points as _get_site_points
 from nih.tools.overview import get_trend_series as _get_trend_series
 
@@ -32,6 +33,7 @@ class OverviewResponse(BaseModel):
     """Response body for `GET /api/overview`."""
 
     kpis: KpiSummary
+    history: KpiHistory
     trend: list[TrendPoint]
     sites: list[SitePoint]
 
@@ -47,7 +49,8 @@ def get_overview(
         backend: Data backend (test-overridable via FastAPI `Depends`).
 
     Returns:
-        KPI cards, a 24h drop%/loss% trend series, and per-site map points.
+        KPI cards, per-KPI sparkline/delta history, a 24h drop%/loss% trend
+        series, and per-site map points.
     """
     anomalies = detect_anomalies(as_of, backend=backend)
     incidents, _informational = group_incidents(anomalies, as_of, backend=backend)
@@ -59,6 +62,7 @@ def get_overview(
     root_cause_groups = open_incidents
 
     kpis = get_kpi_summary(as_of, open_incidents, root_cause_groups, backend=backend)
+    history = _get_kpi_history(as_of, backend=backend)
     trend = _get_trend_series(as_of, backend=backend)
     sites = _get_site_points(as_of, backend=backend)
-    return OverviewResponse(kpis=kpis, trend=trend, sites=sites)
+    return OverviewResponse(kpis=kpis, history=history, trend=trend, sites=sites)

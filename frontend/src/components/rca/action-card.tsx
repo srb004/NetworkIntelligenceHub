@@ -24,7 +24,7 @@ export function ActionCard({ recommended, rejected }: ActionCardProps) {
   return (
     <div className="flex flex-col gap-3">
       {recommended ? (
-        <Card className="border-l-4 border-l-indigo-500">
+        <Card className="border-l-4 border-l-primary">
           <CardHeader className="flex-row items-center justify-between space-y-0">
             <CardTitle className="text-sm text-foreground">
               Recommended: {recommended.action_name}
@@ -50,9 +50,7 @@ export function ActionCard({ recommended, rejected }: ActionCardProps) {
             ) : (
               <div
                 className={`mt-1 flex items-center gap-1.5 rounded-md px-2 py-1 text-xs ${
-                  decision === "approved"
-                    ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
-                    : "bg-red-500/10 text-red-700 dark:text-red-400"
+                  decision === "approved" ? "bg-healthy/10 text-healthy" : "bg-destructive/10 text-destructive"
                 }`}
               >
                 {decision === "approved" ? (
@@ -79,7 +77,7 @@ export function ActionCard({ recommended, rejected }: ActionCardProps) {
           {rejected.map((action) => (
             <div
               key={action.action_id}
-              className="rounded-lg border border-red-500/30 bg-red-500/5 p-2 text-xs text-red-700 dark:text-red-400"
+              className="rounded-lg border border-destructive/30 bg-destructive/5 p-2 text-xs text-destructive"
             >
               <p className="font-semibold">{action.action_name}</p>
               <p>{action.reason}</p>

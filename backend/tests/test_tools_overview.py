@@ -6,8 +6,9 @@ from datetime import datetime
 
 import pandas as pd
 
+import nih.tools.overview as overview_module
 from nih.data.duckdb_backend import DuckDBBackend
-from nih.tools.overview import get_kpi_summary, get_site_points, get_trend_series
+from nih.tools.overview import get_kpi_history, get_kpi_summary, get_site_points, get_trend_series
 
 
 def _mart_row(ts: datetime, site_id: str, **overrides: object) -> dict[str, object]:
@@ -126,3 +127,39 @@ def test_get_kpi_summary_empty_backend_degrades_gracefully() -> None:
 
     assert summary.total_sites == 0
     assert summary.avg_drop_pct is None
+
+
+def test_get_kpi_history_samples_a_7_point_sparkline_and_a_yesterday_baseline(monkeypatch) -> None:
+    """7 hourly points (oldest first) plus one 24h-back baseline, per KPI.
+
+    Detection itself (`detect_anomalies`/`group_incidents`) is stubbed out --
+    it needs the full `pm_cell_15min`/`fact_transport_5m`/`fact_alarms` fixture
+    set, already covered by `test_tools_detect.py` -- so this test isolates
+    `get_kpi_history`'s own sampling/assembly logic instead of re-proving
+    detection.
+    """
+    fake_incidents = [object(), object()]
+    monkeypatch.setattr(overview_module, "detect_anomalies", lambda *_a, **_k: [])
+    monkeypatch.setattr(overview_module, "group_incidents", lambda *_a, **_k: (fake_incidents, []))
+
+    ts = datetime(2026, 10, 30, 19, 0)
+    df = pd.DataFrame(
+        [
+            _mart_row(ts, "MKC021", alarm_count_critical=1, alarm_count_total=1),
+            _mart_row(ts, "MKC022"),
+        ]
+    )
+    backend = DuckDBBackend.from_dataframes({"mart_network_health_15m": df})
+
+    history = get_kpi_history(datetime(2026, 10, 30, 19, 15), backend=backend)
+
+    assert len(history.open_incidents_sparkline) == 7
+    assert len(history.degraded_sites_sparkline) == 7
+    assert history.open_incidents_sparkline[-1] == 2
+    assert history.degraded_sites_sparkline[-1] == 1
+    # The fixture's one mart row is at 30 Oct 19:00 -- strictly after the
+    # "yesterday" sample point (29 Oct 19:15), so that snapshot sees no site
+    # data at all (degraded_sites falls back to 0), while open_incidents still
+    # reflects the stubbed detector, which isn't time-dependent here.
+    assert history.yesterday_open_incidents == 2
+    assert history.yesterday_degraded_sites == 0

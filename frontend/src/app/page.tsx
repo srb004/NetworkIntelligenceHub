@@ -29,6 +29,7 @@ export default function OverviewPage() {
   const incidents = useIncidents(asOf);
 
   const kpis = overview.data?.kpis;
+  const history = overview.data?.history;
   const degradedStatus: KpiStatus =
     kpis && kpis.total_sites > 0
       ? kpis.degraded_sites / kpis.total_sites > 0.3
@@ -52,12 +53,18 @@ export default function OverviewPage() {
           value={kpis ? String(kpis.open_incidents) : "—"}
           subtext={kpis ? `${kpis.root_cause_groups} root-cause group(s)` : undefined}
           status={incidentStatus}
+          numericValue={kpis?.open_incidents}
+          previousValue={history?.yesterday_open_incidents}
+          sparkline={history?.open_incidents_sparkline}
         />
         <KpiCard
           icon={Radio}
           label="Degraded Sites"
           value={kpis ? `${kpis.degraded_sites} / ${kpis.total_sites}` : "—"}
           status={degradedStatus}
+          numericValue={kpis?.degraded_sites}
+          previousValue={history?.yesterday_degraded_sites}
+          sparkline={history?.degraded_sites_sparkline}
         />
         <KpiCard
           icon={AlertTriangle}
@@ -65,12 +72,18 @@ export default function OverviewPage() {
           value={kpis ? String(kpis.active_alarms) : "—"}
           subtext={kpis ? `→ ${kpis.root_cause_groups} root-cause group(s)` : undefined}
           status={kpis && kpis.active_alarms > 0 ? "degraded" : "healthy"}
+          numericValue={kpis?.active_alarms}
+          previousValue={history?.yesterday_active_alarms}
+          sparkline={history?.active_alarms_sparkline}
         />
         <KpiCard
           icon={Gauge}
           label="Avg Drop % / Loss %"
           value={kpis ? `${pct(kpis.avg_drop_pct)} / ${pct(kpis.avg_loss_pct)}` : "—"}
           status={degradedStatus}
+          numericValue={kpis?.avg_drop_pct ?? undefined}
+          previousValue={history?.yesterday_avg_drop_pct}
+          sparkline={history?.avg_drop_pct_sparkline}
         />
       </div>
 
@@ -99,6 +112,9 @@ export default function OverviewPage() {
               <div className="h-full animate-pulse rounded-lg bg-muted" />
             )}
           </CardContent>
+          <p className="px-5 text-xs text-muted-foreground">
+            Synthetic demo network — no real subscriber or location data.
+          </p>
         </Card>
       </div>
 

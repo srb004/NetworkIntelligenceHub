@@ -14,9 +14,9 @@ const VERDICT_LABEL: Record<DiscriminatorResult["verdict"], string> = {
 function CheckIcon({ passed }: { passed: boolean | null }) {
   if (passed === null) return <CircleHelp className="size-3.5 text-muted-foreground" />;
   return passed ? (
-    <Check className="size-3.5 text-emerald-500" />
+    <Check className="size-3.5 text-healthy" />
   ) : (
-    <X className="size-3.5 text-red-500" />
+    <X className="size-3.5 text-destructive" />
   );
 }
 
