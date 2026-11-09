@@ -6,7 +6,7 @@
  */
 
 import dynamic from "next/dynamic";
-import { useEffect, useState } from "react";
+import { Component, type ReactNode, useEffect, useState } from "react";
 
 import { SiteMapFallback } from "@/components/overview/site-map-fallback";
 import type { SitePoint } from "@/lib/types";
@@ -19,6 +19,26 @@ const SiteMapLeaflet = dynamic(() => import("@/components/overview/site-map-leaf
     </div>
   ),
 });
+
+/**
+ * Leaflet can throw while its DOM container is torn down and re-shown (e.g. when
+ * Next.js keeps the page alive in the background while you switch tabs). Instead
+ * of crashing the whole page, fall back to the SVG map; it still shows every site.
+ */
+class MapErrorBoundary extends Component<
+  { fallback: ReactNode; children: ReactNode },
+  { failed: boolean }
+> {
+  state = { failed: false };
+
+  static getDerivedStateFromError(): { failed: boolean } {
+    return { failed: true };
+  }
+
+  render(): ReactNode {
+    return this.state.failed ? this.props.fallback : this.props.children;
+  }
+}
 
 export function SiteMap({ sites }: { sites: SitePoint[] }) {
   const [isOnline, setIsOnline] = useState(true);
@@ -38,5 +58,11 @@ export function SiteMap({ sites }: { sites: SitePoint[] }) {
     };
   }, []);
 
-  return isOnline ? <SiteMapLeaflet sites={sites} /> : <SiteMapFallback sites={sites} />;
+  const fallback = <SiteMapFallback sites={sites} />;
+  if (!isOnline) return fallback;
+  return (
+    <MapErrorBoundary fallback={fallback}>
+      <SiteMapLeaflet sites={sites} />
+    </MapErrorBoundary>
+  );
 }

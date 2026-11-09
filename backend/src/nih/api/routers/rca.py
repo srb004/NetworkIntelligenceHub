@@ -46,6 +46,11 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from sse_starlette.sse import EventSourceResponse
 
+# sse-starlette defaults to "\r\n" line separators; our browser parser
+# (frontend/src/lib/sse.ts) splits events on "\n\n". Use plain "\n" so a
+# CRLF pair can never be split across network chunks (bug seen 9 Nov).
+SSE_LINE_SEPARATOR = "\n"
+
 from nih.agents.graph import build_graph
 from nih.agents.state import IncidentRef, InvestigationState, RequestContext
 from nih.config.constants import CACHED_REPLAY_MAX_GAP_SECONDS, CACHED_REPLAY_MIN_GAP_SECONDS
@@ -207,7 +212,7 @@ async def stream_rca(payload: RCAStreamRequest) -> EventSourceResponse:
                 yield {"event": "report", "data": json.dumps(_report_payload(final_state))}
                 return
 
-    return EventSourceResponse(event_generator())
+    return EventSourceResponse(event_generator(), sep=SSE_LINE_SEPARATOR)
 
 
 @router.get("/cached", response_model=RCACachedRunsResponse)
@@ -254,7 +259,7 @@ async def replay_cached_rca(name: str) -> EventSourceResponse:
             yield {"event": "trace", "data": event.model_dump_json()}
         yield {"event": "report", "data": json.dumps(_report_payload(state))}
 
-    return EventSourceResponse(event_generator())
+    return EventSourceResponse(event_generator(), sep=SSE_LINE_SEPARATOR)
 
 
 @router.post("/save", response_model=RCASaveResponse)

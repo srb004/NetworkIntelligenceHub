@@ -46,7 +46,11 @@ export async function* streamSse(
   while (true) {
     const { done, value } = await reader.read();
     if (done) break;
-    buffer += decoder.decode(value, { stream: true });
+    // sse-starlette (the FastAPI SSE library) separates lines with "\r\n" by
+    // default, so a block ends with "\r\n\r\n", never "\n\n". Normalise all
+    // line endings to "\n" first; otherwise no event is ever parsed and the
+    // UI spins forever even though the backend finished (bug seen 9 Nov).
+    buffer += decoder.decode(value, { stream: true }).replace(/\r\n?/g, "\n");
 
     let separatorIndex = buffer.indexOf("\n\n");
     while (separatorIndex !== -1) {

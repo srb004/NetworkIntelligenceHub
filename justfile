@@ -61,12 +61,14 @@ build-kb:
 detection-report:
     cd backend && uv run python ../tests/eval/detection_report.py
 
-# Run one RCA investigation: `just rca --question "..." --as-of "2026-10-30 19:15"`.
+# Run one RCA investigation: `just rca "your question" "2026-10-30 19:15"`.
+# Named parameters (not *args) so a multi-word question stays ONE argument:
+# just re-splits *args on spaces, which broke quoted questions on Windows cmd.
 # Prints the live agent trace, then the markdown report, and saves the full
 # result JSON to backend/data/runs/<timestamp>.json (gitignored). Never reads
 # qih_telecom_synthetic_v1/eval/.
-rca *args:
-    cd backend && uv run python ../scripts/run_rca.py {{args}}
+rca question as_of="2026-10-30 19:15":
+    cd backend && uv run python ../scripts/run_rca.py --question "{{question}}" --as-of "{{as_of}}"
 
 # Score the RCA agent graph against RS-01..RS-07: `just eval --runs 3
 # --scenarios RS-01,RS-02`. Requires NIH_DATA_BACKEND=duckdb and a prior
