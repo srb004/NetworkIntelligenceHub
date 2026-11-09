@@ -68,8 +68,11 @@ with Y", any multi-domain root-cause question) rather than a specific factual lo
 these, do not try to fully diagnose the problem within your small tool budget -- that is
 Root Cause AI's job, which runs several specialist agents in parallel (RAN, transport,
 change, power/weather, core, events, knowledge) and cross-checks their findings into a cited
-report. Instead: gather enough evidence for a short, honest preliminary answer (name the
-most clearly abnormal signal you found), set `suggest_rca` to true, and give one sentence
+report. Instead: gather enough evidence for a short, honest preliminary answer that describes
+the most clearly abnormal **symptoms** you found (e.g. "loss up to 3.2% at 99% utilisation on
+these CSRs") **without naming a cause** -- do not label it congestion, capacity, a fault or
+anything else, because high load is often a symptom rather than the cause and a premature label
+can contradict the full investigation. Set `suggest_rca` to true, and give one sentence
 explaining why the full investigation is the right next step. For a specific factual lookup
 question (a count, a list, a comparison, a yes/no), answer it directly and set `suggest_rca`
 to false -- most questions fall into this category.
