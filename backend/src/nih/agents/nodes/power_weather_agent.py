@@ -6,8 +6,9 @@ Where this sits in the flow:
 
 Role:
     Test or dismiss a power or weather explanation for the incident under
-    study -- a common red-herring pair (e.g. the hero's thunderstorm watch
-    and MKC044 mains failure, both unrelated to the real root cause).
+    study -- an active weather alert or an unrelated site's mains/battery
+    event are common red herrings that must be checked and explicitly
+    dismissed, not assumed irrelevant.
 
 Reads from state:
     `request` (question, as_of).

@@ -29,6 +29,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from nih.agents.discriminators import DiscriminatorResult
 from nih.tools.actions import ActionAssessment
 from nih.tools.evidence import Evidence, Verdict
 
@@ -55,6 +56,7 @@ class IncidentRef(BaseModel):
     site_ids: list[str] = Field(default_factory=list)
     scope: Literal["ring", "market"] = "ring"
     top_symptoms: list[str] = Field(default_factory=list)
+    severity: Literal["warning", "critical"] | None = None
 
 
 class RequestContext(BaseModel):
@@ -80,6 +82,14 @@ class DispatchDecision(BaseModel):
     l3_failure_mode_guess: str | None = None
     agents_to_dispatch: list[str] = Field(default_factory=list)
     reasoning: str
+    proposed_action_id: str | None = Field(
+        default=None,
+        description=(
+            "If the question proposes a specific catalogued action (e.g. 'should we do "
+            "X?'), the action_id it refers to -- extracted from the question text against "
+            "the action catalog shown in the prompt. None if no specific action is proposed."
+        ),
+    )
 
 
 class Finding(BaseModel):
@@ -128,6 +138,16 @@ class AgentError(BaseModel):
     node: str
     message: str
     ts: datetime
+
+
+class UsageRecord(BaseModel):
+    """One LLM call's token usage, for cost visibility (M5-B)."""
+
+    node: str
+    model: str
+    input_tokens: int
+    output_tokens: int
+    total_tokens: int
 
 
 class TimelineEntry(BaseModel):
@@ -182,6 +202,21 @@ class RCAReport(BaseModel):
     markdown: str
     generated_at: datetime
 
+    # --- M5-B ---
+    discriminator_scorecard: list[DiscriminatorResult] = Field(default_factory=list)
+    ranker_agreement_ratio: float | None = Field(
+        default=None,
+        description="Share of ranker self-consistency votes agreeing on the winning L3.",
+    )
+    proposed_action_review: ActionAssessment | None = Field(
+        default=None,
+        description=(
+            "Set only when the question proposed a specific action (e.g. 'should we do "
+            "X?') -- that action's own deterministic eligibility, independent of whichever "
+            "action ends up recommended."
+        ),
+    )
+
 
 def merge_evidence(a: dict[str, Evidence], b: dict[str, Evidence]) -> dict[str, Evidence]:
     """Reducer: union two evidence dicts, keyed by `evidence_id`.
@@ -213,10 +248,14 @@ class InvestigationState(BaseModel):
     evidence: Annotated[dict[str, Evidence], merge_evidence] = Field(default_factory=dict)
     findings: Annotated[list[Finding], operator.add] = Field(default_factory=list)
     hypotheses: list[Hypothesis] = Field(default_factory=list)
+    discriminator_scorecard: list[DiscriminatorResult] = Field(default_factory=list)
+    ranker_agreement_ratio: float | None = None
     action_assessments: list[ActionAssessment] = Field(default_factory=list)
     recommended_action_id: str | None = None
     action_rationale: str | None = None
+    proposed_action_review: ActionAssessment | None = None
     report: RCAReport | None = None
 
     trace: Annotated[list[TraceEvent], operator.add] = Field(default_factory=list)
     errors: Annotated[list[AgentError], operator.add] = Field(default_factory=list)
+    usage: Annotated[list[UsageRecord], operator.add] = Field(default_factory=list)

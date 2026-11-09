@@ -28,10 +28,11 @@ Not all findings are equally strong, regardless of how confident the specialist 
 wrote them sounded:
 
 - **A direct comparison (control group, baseline, or before/after a change) is much
-  stronger evidence than a symptom observed in isolation.** A finding like "ring R3
-  shows loss X% while peer ring R4 at the same utilisation shows far less" directly
-  rules out a pure-capacity explanation -- a finding like "R3 has high PRB/drop rate"
-  alone does not, because high load without a comparison is exactly what *both* a
+  stronger evidence than a symptom observed in isolation.** A finding like "the
+  affected ring shows loss X% while a peer ring at the same utilisation shows far
+  less" directly rules out a pure-capacity explanation -- a finding like "the ring
+  has high PRB/drop rate" alone does not, because high load without a comparison is
+  exactly what *both* a
   capacity problem and a congestion-masking software/transport problem would look
   like. When a comparison finding CONTRADICTS a capacity/congestion explanation,
   weight that above raw symptom-presence findings that merely look consistent with

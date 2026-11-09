@@ -186,9 +186,7 @@ def get_core_alarms(as_of: datetime, backend: DataBackend | None = None) -> Tool
         source_tables=["fact_alarms"],
         as_of=as_of,
     )
-    logger.info(
-        "get_core_alarms complete", extra={"as_of": as_of, "row_count": len(df)}
-    )
+    logger.info("get_core_alarms complete", extra={"as_of": as_of, "row_count": len(df)})
     return ToolResult(evidence=[evidence])
 
 

@@ -9,7 +9,8 @@ What it does:
     to call: each tool's `as_of` field is stripped from the schema the LLM
     sees and re-bound via closure instead, so the LLM can neither see nor
     override the investigation's replay clock. Also enforces a per-agent
-    tool-call budget and emits a `TraceEvent` for every call.
+    tool-call budget, caches repeated identical calls within one specialist's
+    turn (M5-B, speed), and emits a `TraceEvent` for every call.
 
 Key domain notes:
     - `extra="forbid"` on the stripped args model is what makes principle #2
@@ -26,6 +27,13 @@ Key domain notes:
       `functools.partial` introspection, not hardcoded per tool name.
     - This module does not decide root cause or actions; it only exposes
       already-tested `nih.tools.*` functions to one agent's tool-calling loop.
+    - The per-call cache is keyed by `(tool_name, repr(sorted(kwargs)))` and
+      lives for exactly one `bind_tools_for` invocation (one specialist's
+      turn) -- never shared across the parallel `Send` fan-out, so there is
+      no cross-thread mutable-state risk. A cache hit does not count against
+      the tool-call budget (the point is to make a repeated call free, not
+      merely cheaper) and emits a `kind="decision"` trace event instead of a
+      duplicate `tool_call`/`tool_result` pair.
 """
 
 from __future__ import annotations
@@ -41,7 +49,7 @@ from langchain_core.tools import StructuredTool
 from pydantic import BaseModel, ConfigDict, create_model
 
 from nih.agents.state import TraceEvent
-from nih.config.constants import MAX_TOOL_CALLS_PER_AGENT
+from nih.config.constants import AGENT_TOOL_BUDGET, MAX_TOOL_CALLS_PER_AGENT
 from nih.tools.query_library import run_query_template
 from nih.tools.registry import ToolSpec, get_tool
 
@@ -156,12 +164,18 @@ def _is_query_template(spec: ToolSpec) -> bool:
     return isinstance(spec.handler, partial) and spec.handler.func is run_query_template
 
 
+def _cache_key(tool_name: str, llm_kwargs: dict[str, Any]) -> tuple[str, str]:
+    """A stable, hashable key for one (tool, args) call within a specialist's turn."""
+    return tool_name, repr(sorted(llm_kwargs.items(), key=lambda kv: kv[0]))
+
+
 def _make_handler(
     spec: ToolSpec,
     bound_as_of: datetime,
     agent_name: str,
     budget: ToolCallBudget,
     emit: Callable[[TraceEvent], None],
+    cache: dict[tuple[str, str], Any],
 ) -> Callable[..., Any]:
     """Build the closure a `StructuredTool` calls -- `as_of` bound, budget/trace enforced.
 
@@ -172,6 +186,9 @@ def _make_handler(
         agent_name: The dispatched specialist's name (for trace events).
         budget: This agent's shared tool-call counter.
         emit: Callback to record a `TraceEvent` (e.g. `get_stream_writer()`).
+        cache: This specialist turn's shared (tool_name, args) -> result cache
+            -- a repeated identical call is free (no budget consumed, no
+            duplicate tool_call/tool_result pair emitted).
 
     Returns:
         A function taking only the LLM-facing (as_of-stripped) kwargs.
@@ -179,6 +196,18 @@ def _make_handler(
     is_query_template = _is_query_template(spec)
 
     def _invoke(**llm_kwargs: Any) -> Any:
+        key = _cache_key(spec.name, llm_kwargs)
+        if key in cache:
+            emit(
+                TraceEvent(
+                    ts=datetime.now(),
+                    node=agent_name,
+                    kind="decision",
+                    message=f"{spec.name}({llm_kwargs}) -- cache hit, no budget consumed",
+                )
+            )
+            return cache[key]
+
         budget.check_and_increment(spec.name)
         emit(
             TraceEvent(
@@ -213,6 +242,7 @@ def _make_handler(
                 evidence_ids=evidence_ids,
             )
         )
+        cache[key] = result
         return result
 
     return _invoke
@@ -222,7 +252,7 @@ def bind_tools_for(
     agent_name: str,
     as_of: datetime,
     emit: Callable[[TraceEvent], None],
-    budget_limit: int = MAX_TOOL_CALLS_PER_AGENT,
+    budget_limit: int | None = None,
 ) -> tuple[list[StructuredTool], ToolCallBudget]:
     """Build the `as_of`-safe, budget-capped LangChain tools for one specialist.
 
@@ -231,7 +261,10 @@ def bind_tools_for(
         as_of: The investigation's replay clock -- bound into every tool via
             closure, never exposed on the LLM-facing schema.
         emit: Callback to record a `TraceEvent` per tool call/result/error.
-        budget_limit: Max tool calls this agent may make this run.
+        budget_limit: Max tool calls this agent may make this run. Defaults to
+            `AGENT_TOOL_BUDGET.get(agent_name, MAX_TOOL_CALLS_PER_AGENT)` --
+            a tighter override for the narrower-allow-list agents, the
+            6-call default for the rest.
 
     Returns:
         `(tools, budget)` -- `tools` ready for `model.bind_tools(tools)`;
@@ -241,12 +274,15 @@ def bind_tools_for(
         KeyError: If `agent_name` isn't in `AGENT_TOOL_ALLOWLIST`, or one of
             its listed tool names isn't registered.
     """
+    if budget_limit is None:
+        budget_limit = AGENT_TOOL_BUDGET.get(agent_name, MAX_TOOL_CALLS_PER_AGENT)
     budget = ToolCallBudget(limit=budget_limit)
+    cache: dict[tuple[str, str], Any] = {}
     tools: list[StructuredTool] = []
     for tool_name in AGENT_TOOL_ALLOWLIST[agent_name]:
         spec = get_tool(tool_name)
         stripped_args_model = _strip_as_of(spec.args_model)
-        handler = _make_handler(spec, as_of, agent_name, budget, emit)
+        handler = _make_handler(spec, as_of, agent_name, budget, emit, cache)
         tools.append(
             StructuredTool.from_function(
                 func=handler,

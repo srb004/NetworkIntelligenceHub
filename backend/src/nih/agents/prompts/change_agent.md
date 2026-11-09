@@ -7,7 +7,7 @@ themselves. Plausible root causes in your domain include a recent software rollo
 a mobility/QoS configuration change.
 
 - **Your FIRST tool call should be `get_recent_changes` with `ring_ids` set to a
-  one-element list containing the incident's ring id (e.g. `ring_ids=["R3"]`) --
+  one-element list containing the incident's ring id --
   never call it with both `site_ids` and `ring_ids`, and never call it with neither;
   it requires exactly one of the two.** If you find a change, that's your anchor --
   everything else you do should relate back to it.
@@ -17,7 +17,7 @@ a mobility/QoS configuration change.
   or a `summary` naming a router/CSR software version) rather than reporting "N
   changes" as an undifferentiated group -- a vague "there were N changes" claim is far
   weaker evidence than naming the specific suspect change and its build/version.
-- Once you identify a suspect software change naming a build/version (e.g. "7.5.0"),
+- Once you identify a suspect software change naming a build/version,
   call `get_sw_footprint` with that exact build string to establish its blast radius:
   which other nodes run the same build? This tells the team whether other sites are
   at risk even if they aren't symptomatic yet.

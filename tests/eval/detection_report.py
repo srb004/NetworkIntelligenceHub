@@ -194,8 +194,10 @@ def _print_report(results: list[dict[str, object]]) -> None:
     print()
     print(f"Recall: {hits}/{len(scored)} real-fault incidents detected")
     if excluded:
-        print(f"Excluded from recall (expected non-detections / out-of-scope): "
-              f"{', '.join(str(r['incident_id']) for r in excluded)}")
+        print(
+            f"Excluded from recall (expected non-detections / out-of-scope): "
+            f"{', '.join(str(r['incident_id']) for r in excluded)}"
+        )
 
 
 def main() -> None:

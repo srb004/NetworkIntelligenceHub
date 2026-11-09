@@ -246,6 +246,27 @@ class Settings(BaseSettings):
             "default (CLAUDE.md: 'no data leaves except to Azure OpenAI')."
         ),
     )
+    ranker_reasoning_effort: str | None = Field(
+        default=None,
+        description=(
+            "Optional `reasoning_effort` (e.g. 'low'/'medium'/'high') passed only to "
+            "the hypothesis_ranker's chat model (M5-B). Unset by default so a "
+            "non-reasoning deployment (e.g. gpt-4o-mini) is unaffected -- only set "
+            "this for a gpt-5-family/reasoning-model deployment."
+        ),
+    )
+    llm_price_per_1k_input_tokens: float | None = Field(
+        default=None,
+        description=(
+            "Optional $ price per 1,000 input tokens, for run_eval.py's cost report. "
+            "Left unset by default -- published model pricing changes over time and "
+            "is never hardcoded; token counts are always reported regardless."
+        ),
+    )
+    llm_price_per_1k_output_tokens: float | None = Field(
+        default=None,
+        description="Optional $ price per 1,000 output tokens -- see llm_price_per_1k_input_tokens",
+    )
 
     # --- Replay ---
     replay_default_as_of: str = Field(

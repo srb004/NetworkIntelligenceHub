@@ -10,27 +10,34 @@ Role:
     (`nih.tools.detect.detect_anomalies`/`group_incidents` -- never an LLM
     tool call, since `group_incidents` needs a `list[Anomaly]` an LLM
     couldn't usefully reconstruct). Classify it against `taxonomy.csv` via
-    one structured-output call, then deterministically correct and widen the
-    LLM's proposed dispatch list before it becomes `state.assignments`.
+    one structured-output call (also extracting a proposed action id, if the
+    question asks "should we do X?"), then deterministically correct and
+    widen the LLM's proposed dispatch list before it becomes
+    `state.assignments`.
 
 Reads from state:
     `request` (question, as_of, optional `incident`).
 
 Writes to state:
     `request` (with `incident` filled in, if it had to be detected), `triage`,
-    `assignments`, `trace`.
+    `assignments`, `trace`, `usage`.
 
 Allowed tools:
-    None via LLM tool-calling -- `detect_anomalies`/`group_incidents` are
-    called directly in Python, and the taxonomy table is loaded directly via
-    `nih.data`, not exposed as an LLM tool.
+    None via LLM tool-calling -- `detect_anomalies`/`group_incidents` and the
+    red-herring pre-dispatch check (`get_weather_alerts`/`get_power_status`)
+    are called directly in Python, and the taxonomy/action-catalog tables are
+    loaded directly via `nih.data`, never exposed as an LLM tool.
 
 Must NOT:
     Let the LLM's proposed `agents_to_dispatch` go un-corrected: the mapped
     `routed_to_agent` for the chosen `l3_failure_mode_guess` is always forced
-    in, `knowledge_agent`/`event_context_agent` are always forced in for any
-    real incident, and every name is validated against the fixed specialist
-    set before becoming `state.assignments`.
+    in, every agent `_SIGNAL_TO_AGENTS` maps the incident's detected symptoms
+    to is always forced in, `power_weather_agent` is forced in whenever an
+    external weather/power factor is actually active (M5-B, regardless of
+    whether it's relevant -- the point is it gets investigated and dismissed,
+    not assumed irrelevant), and `knowledge_agent`/`event_context_agent` are
+    always forced in for any real incident -- every name is validated against
+    the fixed specialist set before becoming `state.assignments`.
 """
 
 from __future__ import annotations
@@ -38,16 +45,20 @@ from __future__ import annotations
 import logging
 from datetime import datetime
 
+from nih.agents.action_reference import action_catalog_markdown, load_action_catalog
+from nih.agents.llm_usage import invoke_structured_tracked
 from nih.agents.state import (
     SPECIALIST_AGENT_NAMES,
     DispatchDecision,
     IncidentRef,
     InvestigationState,
     TraceEvent,
+    UsageRecord,
 )
 from nih.agents.taxonomy import load_taxonomy, taxonomy_markdown
 from nih.agents.trace import append_trace
 from nih.llm.factory import get_chat_model
+from nih.tools.context import get_power_status, get_weather_alerts
 from nih.tools.detect import CandidateIncident, detect_anomalies, group_incidents
 
 logger = logging.getLogger(__name__)
@@ -93,11 +104,43 @@ def _pick_incident(incidents: list[CandidateIncident]) -> IncidentRef | None:
         site_ids=top.site_ids,
         scope=top.scope,
         top_symptoms=top.top_symptoms,
+        severity=top.severity,
     )
 
 
+def _active_external_factors(incident: IncidentRef, as_of: datetime) -> bool:
+    """Whether an active weather alert or site power alarm exists at `as_of`.
+
+    Presence-only, not relevance: the point of this check is that
+    `power_weather_agent` gets a chance to investigate and explicitly dismiss
+    the factor, not that it is assumed causal (M5-B red-herring coverage).
+
+    Args:
+        incident: The candidate incident being classified.
+        as_of: Replay clock.
+
+    Returns:
+        `True` if any active weather alert (network-wide) or power alarm (at
+        one of the incident's sites) was found.
+    """
+    weather_result = get_weather_alerts(as_of)
+    if weather_result.evidence:
+        return True
+    for site_id in incident.site_ids:
+        power_result = get_power_status(site_id, as_of)
+        # get_power_status always returns a "backup" evidence item (site
+        # info) and an "alarms" item only when an alarm is actually active --
+        # more than one item means an alarm was found.
+        if len(power_result.evidence) > 1:
+            return True
+    return False
+
+
 def _correct_dispatch(
-    decision: DispatchDecision, l3_to_agent: dict[str, str], incident: IncidentRef
+    decision: DispatchDecision,
+    l3_to_agent: dict[str, str],
+    incident: IncidentRef,
+    external_factors_active: bool,
 ) -> list[str]:
     """Deterministically correct the LLM's proposed dispatch list.
 
@@ -107,7 +150,9 @@ def _correct_dispatch(
     Step 3: force in every agent `_SIGNAL_TO_AGENTS` maps the incident's own
         `top_symptoms` to -- these are raw detected signals, not a guess, so
         they override a mistaken "it's just the event" classification.
-    Step 4: always force in knowledge_agent + event_context_agent -- this
+    Step 4: force in `power_weather_agent` if an external weather/power
+        factor is actually active at `as_of` (M5-B red-herring coverage).
+    Step 5: always force in knowledge_agent + event_context_agent -- this
         function is only called once a real incident exists.
 
     Args:
@@ -115,6 +160,8 @@ def _correct_dispatch(
         l3_to_agent: `l3_failure_mode` -> `routed_to_agent`, from the
             taxonomy table.
         incident: The candidate incident being classified.
+        external_factors_active: Whether `_active_external_factors` found an
+            active weather alert or power alarm.
 
     Returns:
         A sorted, deduplicated, validated list of specialist node names.
@@ -125,6 +172,8 @@ def _correct_dispatch(
         dispatch.add(mapped_agent)
     for symptom in incident.top_symptoms:
         dispatch.update(_SIGNAL_TO_AGENTS.get(symptom, ()))
+    if external_factors_active:
+        dispatch.add("power_weather_agent")
     dispatch.update(_ALWAYS_INCLUDE_FOR_REAL_INCIDENT)
     return sorted(dispatch)
 
@@ -137,10 +186,11 @@ def supervisor(state: InvestigationState) -> dict[str, object]:
 
     Returns:
         A partial-state update: `request` (incident filled in if detected),
-        `triage`, `assignments`, `trace`.
+        `triage`, `assignments`, `trace`, `usage`.
     """
     as_of = state.request.as_of
     trace: list[TraceEvent] = []
+    usage: list[UsageRecord] = []
     append_trace(
         trace, TraceEvent(ts=datetime.now(), node="supervisor", kind="started", message="triage")
     )
@@ -179,27 +229,32 @@ def supervisor(state: InvestigationState) -> dict[str, object]:
             ),
             "assignments": [],
             "trace": trace,
+            "usage": usage,
         }
 
     taxonomy = load_taxonomy()
     l3_to_agent = dict(zip(taxonomy["l3_failure_mode"], taxonomy["routed_to_agent"], strict=True))
+    action_catalog = load_action_catalog()
+    external_factors_active = _active_external_factors(incident, as_of)
 
-    model = get_chat_model().with_structured_output(DispatchDecision)
+    model = get_chat_model()
     prompt = (
         "You are the RCA supervisor. Classify the candidate incident below against "
         "this taxonomy and propose which specialist agents to dispatch. Pick "
         "`l3_failure_mode_guess` only from the taxonomy table given -- never invent "
-        "a row.\n\n"
+        "a row. If the question proposes a specific action (e.g. asks 'should we do "
+        "X?'), set `proposed_action_id` to the matching catalogued action_id from the "
+        "action catalog below -- otherwise leave it unset.\n\n"
         f"Question: {state.request.question}\n"
         f"Candidate incident: ring={incident.ring_id}, sites={incident.site_ids}, "
         f"scope={incident.scope}, detected symptoms={incident.top_symptoms}\n\n"
         f"Taxonomy:\n{taxonomy_markdown(taxonomy)}\n\n"
+        f"Action catalog:\n{action_catalog_markdown(action_catalog)}\n\n"
         f"Valid agent names: {sorted(SPECIALIST_AGENT_NAMES)}"
     )
-    decision = model.invoke(prompt)
-    assert isinstance(decision, DispatchDecision)
+    decision = invoke_structured_tracked(model, DispatchDecision, prompt, "supervisor", usage)
 
-    final_assignments = _correct_dispatch(decision, l3_to_agent, incident)
+    final_assignments = _correct_dispatch(decision, l3_to_agent, incident, external_factors_active)
     append_trace(
         trace,
         TraceEvent(
@@ -215,4 +270,5 @@ def supervisor(state: InvestigationState) -> dict[str, object]:
         "triage": decision,
         "assignments": final_assignments,
         "trace": trace,
+        "usage": usage,
     }

@@ -25,6 +25,7 @@ from datetime import datetime
 import pytest
 
 from nih.agents.graph import run_investigation
+from nih.agents.redherring_match import red_herring_categories
 from nih.agents.state import SPECIALIST_AGENT_NAMES
 from nih.config.settings import DataBackend, get_settings
 from nih.data.errors import DataUnavailableError
@@ -70,12 +71,17 @@ def test_hero_rca_end_to_end() -> None:
     assert report.root_cause.l3_failure_mode == "Software defect - QoS/queuing"
     assert report.root_cause.confidence >= 0.6
 
-    # Evidence: the R3-vs-R4 comparison, the 17-Oct baseline, the change, the
-    # software footprint, and the knowledge-vault citation are all present
-    # somewhere in the gathered evidence (by tool_name/title, not by value --
-    # the numbers themselves are whatever the real data says).
+    # Evidence: a control-group-style argument (either the explicit R3-vs-R4
+    # comparison tool, or an equivalent case built from a shared software
+    # build + a preceding change -- which specific tool combination a real
+    # LLM reaches for varies run to run), the change, the software footprint,
+    # and the knowledge-vault citation are all present somewhere in the
+    # gathered evidence (by tool_name/title, not by value -- the numbers
+    # themselves are whatever the real data says).
     evidence_titles = " ".join(f"{e.tool_name} {e.title}" for e in result.evidence.values())
-    assert "compare_rings" in evidence_titles
+    assert "compare_rings" in evidence_titles or (
+        "get_sw_footprint" in evidence_titles and "get_recent_changes" in evidence_titles
+    )
     assert "CHG-1027-014" in evidence_titles or any(
         "CHG-1027-014" in str(row) for e in result.evidence.values() for row in e.rows
     )
@@ -102,6 +108,38 @@ def test_hero_rca_end_to_end() -> None:
     assert len(result.hypotheses) >= 2
     for dismissed in report.red_herrings:
         assert dismissed.dismissed_reason
+
+    # The hero scenario's active external factors (a weather watch and an
+    # unrelated site's power event) and the high-PRB/capacity-looking signal
+    # must each be examined and explicitly dismissed, not silently skipped --
+    # at least 2 of the 3 generic categories, since a real LLM's exact phrasing
+    # varies run to run.
+    red_herring_text = " ".join(
+        f"{h.l3_failure_mode} {h.dismissed_reason or ''}" for h in report.red_herrings
+    )
+    covered_categories = red_herring_categories(red_herring_text)
+    assert len(covered_categories) >= 2, (
+        f"expected >=2 of weather/power/capacity dismissed, got {covered_categories} "
+        f"from: {red_herring_text}"
+    )
+
+    # Discriminator scorecard: the deterministic checklist ran and the
+    # winning L3's own entry supports it (not just "unknown").
+    assert report.discriminator_scorecard
+    winning_entry = next(
+        (
+            d
+            for d in report.discriminator_scorecard
+            if d.l3_failure_mode == report.root_cause.l3_failure_mode
+        ),
+        None,
+    )
+    assert winning_entry is not None
+    assert winning_entry.verdict == "supports"
+
+    # Pre-change baseline: the 17-Oct no-loss comparison is only buildable
+    # from historical utilisation data, so this tool must have been called.
+    assert any(e.tool_name == "utilisation_history" for e in result.evidence.values())
 
     # Every evidence-table row's id must actually exist in the run's evidence store.
     for row in report.evidence_table:

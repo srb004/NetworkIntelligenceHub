@@ -47,7 +47,7 @@ def _build_tool(calls: list[dict[str, object]]) -> StructuredTool:
     )
     stripped_args_model = _strip_as_of(spec.args_model)
     handler = _make_handler(
-        spec, BOUND_AS_OF, "ran_agent", ToolCallBudget(limit=10), emit=lambda _e: None
+        spec, BOUND_AS_OF, "ran_agent", ToolCallBudget(limit=10), emit=lambda _e: None, cache={}
     )
     return StructuredTool.from_function(
         func=handler, name=spec.name, description=spec.description, args_schema=stripped_args_model
@@ -89,7 +89,9 @@ def test_handler_emits_tool_call_and_tool_result_trace_events() -> None:
         args_model=_FakeArgs,
         handler=lambda site_id, as_of, backend=None: _FakeResult(evidence=[]),
     )
-    handler = _make_handler(spec, BOUND_AS_OF, "ran_agent", ToolCallBudget(limit=10), events.append)
+    handler = _make_handler(
+        spec, BOUND_AS_OF, "ran_agent", ToolCallBudget(limit=10), events.append, cache={}
+    )
 
     handler(site_id="MKC021")
 

@@ -6,10 +6,9 @@ Where this sits in the flow:
 
 Role:
     Search the knowledge vault for passages relevant to the symptoms the
-    other specialists have surfaced -- documented known issues (e.g.
-    KI-7712), workarounds, and precedent (e.g. a similar past incident) --
-    always dispatched for a real (ring/market-scope) incident per the
-    supervisor's routing rule.
+    other specialists have surfaced -- documented known issues, workarounds,
+    and precedent (e.g. a similar past incident) -- always dispatched for a
+    real (ring/market-scope) incident per the supervisor's routing rule.
 
 Reads from state:
     `request` (question, as_of).

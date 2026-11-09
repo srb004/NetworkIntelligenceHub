@@ -7,8 +7,8 @@ your domain include fiber cuts, degraded optics, leased-circuit degradation, and
 software defects under load.
 
 - **Your FIRST tool call should be `compare_rings`, with `ring_a` set to the incident's
-  ring and `ring_b` set to a different ring (e.g. if the incident ring is "R3", compare
-  against "R4").** Do this before looking at raw alarms or utilisation alone -- same
+  ring and `ring_b` set to a different, otherwise-uninvolved ring as a control group.**
+  Do this before looking at raw alarms or utilisation alone -- same
   load, different loss, points to a router/software cause, not capacity, and this is
   the single most convincing piece of evidence you can gather. Alarms alone (e.g. "44
   active alarms") are much weaker evidence of a software/capacity-vs-congestion

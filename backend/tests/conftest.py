@@ -21,7 +21,12 @@ What it does:
     `structured_responses` -- regardless of `schema`, since one investigation
     makes several different structured-output calls in a fixed sequence
     (supervisor's `DispatchDecision`, each specialist's `SpecialistFindings`,
-    `HypothesisRankerOutput`, `ActionNarration`, `RCAReportDraft`).
+    `HypothesisRankerOutput`, `ActionNarration`, `RCAReportDraft`). When called
+    with `include_raw=True` (M5-B: `nih.agents.llm_usage` always does, to
+    recover token usage), it instead returns the real `{"raw", "parsed",
+    "parsing_error"}` dict shape, synthesizing a `raw` `AIMessage` whose
+    `usage_metadata` comes from the parallel `structured_usage` list (or
+    `None`/all-zero if a test doesn't care about usage values).
 
 Key domain notes:
     - LangChain's own `GenericFakeChatModel` raises `NotImplementedError`
@@ -40,7 +45,8 @@ import duckdb
 import pandas as pd
 import pytest
 from langchain_core.language_models.chat_models import BaseChatModel
-from langchain_core.messages import BaseMessage
+from langchain_core.messages import AIMessage, BaseMessage
+from langchain_core.messages.ai import UsageMetadata
 from langchain_core.outputs import ChatGeneration, ChatResult
 from pydantic import BaseModel, Field, PrivateAttr
 
@@ -67,14 +73,21 @@ def tmp_duckdb_frame() -> Callable[[pd.DataFrame, AsOfFilter], pd.DataFrame]:
 class _StructuredCall:
     """The tiny runnable `ScriptedChatModel.with_structured_output` returns."""
 
-    def __init__(self, model: ScriptedChatModel) -> None:
+    def __init__(self, model: ScriptedChatModel, include_raw: bool) -> None:
         self._model = model
+        self._include_raw = include_raw
 
-    def invoke(self, _input: Any, config: Any = None, **_kwargs: Any) -> BaseModel:
-        """Pop and return the next scripted structured response."""
-        response = self._model.structured_responses[self._model._structured_index]
+    def invoke(self, _input: Any, config: Any = None, **_kwargs: Any) -> Any:
+        """Pop the next scripted structured response (bare, or `{raw,parsed,parsing_error}`)."""
+        index = self._model._structured_index
+        response = self._model.structured_responses[index]
+        scripted_usage = self._model.structured_usage
+        usage = scripted_usage[index] if index < len(scripted_usage) else None
         self._model._structured_index += 1
-        return response
+        if not self._include_raw:
+            return response
+        raw = AIMessage(content="", usage_metadata=usage)
+        return {"raw": raw, "parsed": response, "parsing_error": None}
 
 
 class ScriptedChatModel(BaseChatModel):
@@ -82,11 +95,15 @@ class ScriptedChatModel(BaseChatModel):
 
     `responses` scripts plain `.invoke()` calls (the Phase-1 tool-calling
     loop); `structured_responses` scripts every `.with_structured_output(...)`
-    call, in the order the graph will make them.
+    call, in the order the graph will make them; `structured_usage` optionally
+    scripts the parallel `usage_metadata` each structured call's synthesized
+    `raw` message carries (only consulted when the caller passes
+    `include_raw=True`, as `nih.agents.llm_usage` always does).
     """
 
     responses: list[BaseMessage] = Field(default_factory=list)
     structured_responses: list[BaseModel] = Field(default_factory=list)
+    structured_usage: list[UsageMetadata | None] = Field(default_factory=list)
     _response_index: int = PrivateAttr(default=0)
     _structured_index: int = PrivateAttr(default=0)
 
@@ -113,8 +130,8 @@ class ScriptedChatModel(BaseChatModel):
 
     def with_structured_output(self, schema: Any, **kwargs: Any) -> _StructuredCall:
         """Return a runnable that pops the next scripted structured response."""
-        del schema, kwargs
-        return _StructuredCall(self)
+        del schema
+        return _StructuredCall(self, bool(kwargs.get("include_raw", False)))
 
 
 @pytest.fixture

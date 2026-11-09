@@ -65,11 +65,19 @@ class _LangChainEmbedder:
         return self._embeddings.embed_documents(texts)
 
 
-def get_chat_model(settings: Settings | None = None) -> AzureChatOpenAI | ChatOpenAI:
+def get_chat_model(
+    settings: Settings | None = None, reasoning_effort: str | None = None
+) -> AzureChatOpenAI | ChatOpenAI:
     """Build the configured chat model (M5's LangGraph agents).
 
     Args:
         settings: Application settings. Defaults to `get_settings()`.
+        reasoning_effort: Optional `reasoning_effort` (e.g. "low"/"medium"/"high"),
+            forwarded to the client only when given (verified: a genuine
+            `BaseChatOpenAI` field, settable as a plain constructor kwarg on both
+            `ChatOpenAI`/`AzureChatOpenAI`). Left unset by default -- only the
+            hypothesis_ranker (M5-B, via `Settings.ranker_reasoning_effort`)
+            passes this, and only for a reasoning-capable deployment.
 
     Returns:
         An `AzureChatOpenAI` when `settings.llm_provider` is `azure_openai`,
@@ -85,12 +93,14 @@ def get_chat_model(settings: Settings | None = None) -> AzureChatOpenAI | ChatOp
             api_key=settings.llm_api_key,
             max_retries=LLM_MAX_RETRIES,
             timeout=LLM_TIMEOUT_SECONDS,
+            reasoning_effort=reasoning_effort,
         )
     return ChatOpenAI(
         model=settings.llm_model,
         api_key=settings.llm_api_key,
         max_retries=LLM_MAX_RETRIES,
         timeout=LLM_TIMEOUT_SECONDS,
+        reasoning_effort=reasoning_effort,
     )
 
 

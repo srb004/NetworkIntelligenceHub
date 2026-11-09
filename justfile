@@ -68,6 +68,15 @@ detection-report:
 rca *args:
     cd backend && uv run python ../scripts/run_rca.py {{args}}
 
+# Score the RCA agent graph against RS-01..RS-07: `just eval --runs 3
+# --scenarios RS-01,RS-02`. Requires NIH_DATA_BACKEND=duckdb and a prior
+# `just export-parquet`. Writes docs/eval/eval_report_<date>.md (committed)
+# and raw per-run JSON to backend/data/eval/ (gitignored). The only other
+# code path (besides tests/eval/detection_report.py) allowed to read
+# qih_telecom_synthetic_v1/eval/.
+eval *args:
+    cd backend && uv run python ../tests/eval/run_eval.py {{args}}
+
 # Start the FastAPI backend with auto-reload.
 run-api:
     cd backend && uv run uvicorn nih.api.main:app --reload

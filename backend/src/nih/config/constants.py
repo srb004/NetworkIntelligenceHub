@@ -232,3 +232,25 @@ KB_DEFAULT_TOP_K = 5
 # Per-specialist tool-calling loop budget (M5-A task spec: "e.g. 6"). Caps
 # runaway tool use and bounds worst-case latency/cost per investigation.
 MAX_TOOL_CALLS_PER_AGENT = 6
+
+# --- M5-B: tighter per-agent budget overrides (speed) ---
+# event_context/power_weather/core/knowledge each have a narrower allow-list
+# (2-3 tools) than ran/transport/change (6-7 tools) and need fewer calls in
+# practice -- `MAX_TOOL_CALLS_PER_AGENT` stays the default for the latter.
+AGENT_TOOL_BUDGET: dict[str, int] = {
+    "event_context_agent": 4,
+    "power_weather_agent": 4,
+    "core_agent": 4,
+    "knowledge_agent": 4,
+}
+
+# --- M5-B: hypothesis_ranker self-consistency (task spec default: 3) ---
+RANKER_SELF_CONSISTENCY_K = 3
+
+# --- M5-B: action_arbiter severity-aware recommendation ---
+# A weak/precursor signal (incident severity "warning", not "critical") with
+# a top-hypothesis confidence below this threshold recommends ACT-MONITOR-01
+# (+ a risk flag naming the real fix) even if a riskier action is technically
+# eligible -- RS-03-shaped "catch it early" questions, a judgment call this
+# arbiter documents rather than a sourced number.
+WEAK_SIGNAL_CONFIDENCE_THRESHOLD = 0.6

@@ -31,7 +31,8 @@ from pathlib import Path
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from pydantic import BaseModel, Field
 
-from nih.agents.state import Finding, InvestigationState, TraceEvent
+from nih.agents.llm_usage import invoke_structured_tracked, invoke_tracked
+from nih.agents.state import Finding, InvestigationState, TraceEvent, UsageRecord
 from nih.agents.tooling import ToolBudgetExceededError, bind_tools_for
 from nih.agents.trace import append_trace
 from nih.llm.factory import get_chat_model
@@ -160,11 +161,13 @@ def run_specialist(
 
     Returns:
         A dict with keys `evidence` (new `Evidence` gathered this turn),
-        `findings` (cited `Finding`s), and `trace` (`TraceEvent`s to emit).
+        `findings` (cited `Finding`s), `trace` (`TraceEvent`s to emit), and
+        `usage` (`UsageRecord`s for both LLM calls this turn made).
     """
     del emit  # trace events are built and returned, not side-effected here
     as_of = state.request.as_of
     trace: list[TraceEvent] = []
+    usage: list[UsageRecord] = []
     started = TraceEvent(
         ts=datetime.now(), node=agent_name, kind="started", message="investigating"
     )
@@ -187,7 +190,7 @@ def run_specialist(
     # Phase 1: tool-calling loop. +1 extra turn lets the model answer with no
     # tool call at all once it has gathered enough evidence.
     for _ in range(budget.limit + 1):
-        ai_msg = model.invoke(messages)
+        ai_msg = invoke_tracked(model, messages, agent_name, usage)
         messages.append(ai_msg)
         if not isinstance(ai_msg, AIMessage) or not ai_msg.tool_calls:
             break
@@ -213,14 +216,18 @@ def run_specialist(
             messages.append(ToolMessage(_tool_message_summary(result), tool_call_id=call["id"]))
 
     # Phase 2: a separate structured-output call to extract cited Findings.
-    extractor = get_chat_model().with_structured_output(SpecialistFindings)
     extraction_prompt = (
         "Summarize your investigation as cited Findings. You saw this evidence "
         f"this turn (cite ONLY these evidence_ids, never invent one): "
         f"{sorted(new_evidence)}"
     )
-    extracted = extractor.invoke([*messages, HumanMessage(extraction_prompt)])
-    assert isinstance(extracted, SpecialistFindings)
+    extracted = invoke_structured_tracked(
+        get_chat_model(),
+        SpecialistFindings,
+        [*messages, HumanMessage(extraction_prompt)],
+        agent_name,
+        usage,
+    )
     findings = [f.model_copy(update={"agent_name": agent_name}) for f in extracted.findings]
 
     append_trace(
@@ -232,4 +239,4 @@ def run_specialist(
             message=f"{len(findings)} finding(s), {len(new_evidence)} evidence item(s)",
         ),
     )
-    return {"evidence": new_evidence, "findings": findings, "trace": trace}
+    return {"evidence": new_evidence, "findings": findings, "trace": trace, "usage": usage}

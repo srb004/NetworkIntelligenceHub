@@ -7,17 +7,19 @@ Where this sits in the flow:
 Role:
     Write the narrative parts of the report (summary, propagation timeline,
     customer-impact summary) via one structured-output call, then assemble
-    everything else -- the evidence table, red herrings, and the
-    recommended/rejected actions -- as a pure, deterministic projection of
-    state already computed by earlier nodes. Renders the markdown version
-    without any further LLM call.
+    everything else -- the evidence table, red herrings, the discriminator
+    scorecard, the proposed-action review, and the recommended/rejected
+    actions -- as a pure, deterministic projection of state already computed
+    by earlier nodes. Renders the markdown version without any further LLM
+    call.
 
 Reads from state:
-    `hypotheses`, `evidence`, `action_assessments`, `recommended_action_id`,
-    `action_rationale`, `request` (incident, as_of).
+    `hypotheses`, `evidence`, `discriminator_scorecard`,
+    `ranker_agreement_ratio`, `action_assessments`, `recommended_action_id`,
+    `action_rationale`, `proposed_action_review`, `request` (incident, as_of).
 
 Writes to state:
-    `report`, `trace`.
+    `report`, `trace`, `usage`.
 
 Allowed tools:
     None -- this node reasons only over state already gathered by earlier
@@ -38,6 +40,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 
+from nih.agents.discriminators import DiscriminatorResult, discriminator_markdown
+from nih.agents.llm_usage import invoke_structured_tracked
 from nih.agents.state import (
     EvidenceRow,
     Hypothesis,
@@ -47,6 +51,7 @@ from nih.agents.state import (
     RejectedAction,
     TimelineEntry,
     TraceEvent,
+    UsageRecord,
 )
 from nih.agents.trace import append_trace
 from nih.agents.validators import validate_citations
@@ -149,6 +154,24 @@ def _recommended_and_rejected(
     return recommended, rejected
 
 
+def _render_proposed_action_section(review: ActionAssessment | None) -> list[str]:
+    """Render the "## Proposed Action Review" section -- only present if a question asked."""
+    if review is None:
+        return []
+    lines = ["", "## Proposed Action Review"]
+    if review.eligible:
+        lines.append(f"**Yes** -- {review.action_name} ({review.action_id}) is eligible.")
+    else:
+        failed = "; ".join(
+            f"{c.rule_text} (observed {c.observed_value!r}, threshold {c.threshold!r})"
+            for c in review.failed_checks
+        )
+        lines.append(
+            f"**No** -- {review.action_name} ({review.action_id}) is not eligible: {failed}"
+        )
+    return lines
+
+
 def _render_markdown(
     incident_id: str | None,
     summary: str,
@@ -156,8 +179,10 @@ def _render_markdown(
     timeline: list[TimelineEntry],
     evidence_table: list[EvidenceRow],
     red_herrings: list[Hypothesis],
+    discriminator_scorecard: list[DiscriminatorResult],
     recommended: RecommendedAction | None,
     rejected: list[RejectedAction],
+    proposed_action_review: ActionAssessment | None,
     customer_impact_summary: str,
 ) -> str:
     """Deterministically render the report as markdown (no LLM call -- directly testable)."""
@@ -190,6 +215,12 @@ def _render_markdown(
     else:
         lines.append("(none)")
 
+    lines += [
+        "",
+        "## Why This Cause, Not The Others",
+        discriminator_markdown(discriminator_scorecard),
+    ]
+
     lines += ["", "## Recommended Action"]
     if recommended:
         lines.append(
@@ -207,6 +238,7 @@ def _render_markdown(
     else:
         lines.append("(none)")
 
+    lines += _render_proposed_action_section(proposed_action_review)
     lines += ["", "## Customer Impact", customer_impact_summary]
     return "\n".join(lines)
 
@@ -221,8 +253,10 @@ def _no_fault_report(state: InvestigationState, red_herrings: list[Hypothesis]) 
         timeline=[],
         evidence_table=evidence_table,
         red_herrings=red_herrings,
+        discriminator_scorecard=state.discriminator_scorecard,
         recommended=None,
         rejected=[],
+        proposed_action_review=state.proposed_action_review,
         customer_impact_summary="No customer impact identified.",
     )
     return RCAReport(
@@ -232,8 +266,11 @@ def _no_fault_report(state: InvestigationState, red_herrings: list[Hypothesis]) 
         propagation_timeline=[],
         evidence_table=evidence_table,
         red_herrings=red_herrings,
+        discriminator_scorecard=state.discriminator_scorecard,
+        ranker_agreement_ratio=state.ranker_agreement_ratio,
         recommended_action=None,
         rejected_actions=[],
+        proposed_action_review=state.proposed_action_review,
         customer_impact_summary="No customer impact identified.",
         markdown=markdown,
         generated_at=datetime.now(),
@@ -249,21 +286,25 @@ def report_writer(state: InvestigationState) -> dict[str, object]:
         (summary, propagation timeline, customer impact).
     Step 3: validate every timeline entry's cited evidence_ids against
         `state.evidence`.
-    Step 4: project the evidence table and the recommended/rejected actions
-        purely from state (no further LLM involvement).
+    Step 4: project the evidence table, discriminator scorecard, proposed-
+        action review, and the recommended/rejected actions purely from
+        state (no further LLM involvement).
     Step 5: render markdown deterministically.
 
     Args:
         state: The current `InvestigationState`.
 
     Returns:
-        A partial-state update: `report`, `trace`.
+        A partial-state update: `report`, `trace`, `usage`.
     """
     trace: list[TraceEvent] = []
-    started = TraceEvent(
-        ts=datetime.now(), node="report_writer", kind="started", message="writing report"
+    usage: list[UsageRecord] = []
+    append_trace(
+        trace,
+        TraceEvent(
+            ts=datetime.now(), node="report_writer", kind="started", message="writing report"
+        ),
     )
-    append_trace(trace, started)
     red_herrings = [h for h in state.hypotheses if h.dismissed]
     winning = [h for h in state.hypotheses if not h.dismissed]
 
@@ -278,12 +319,11 @@ def report_writer(state: InvestigationState) -> dict[str, object]:
                 message="no winning hypothesis; wrote no-fault report",
             ),
         )
-        return {"report": report, "trace": trace}
+        return {"report": report, "trace": trace, "usage": usage}
 
     root_cause = winning[0]
     recommended, rejected = _recommended_and_rejected(state)
 
-    model = get_chat_model().with_structured_output(RCAReportDraft)
     prompt = (
         "Write the narrative sections of an RCA report: a short executive summary, "
         "a propagation/timeline list (each entry citing evidence_ids that appear "
@@ -295,8 +335,9 @@ def report_writer(state: InvestigationState) -> dict[str, object]:
         f"{recommended.action_name if recommended else 'none eligible'}\n\n"
         f"Known evidence_ids: {sorted(state.evidence)}"
     )
-    draft = model.invoke(prompt)
-    assert isinstance(draft, RCAReportDraft)
+    draft = invoke_structured_tracked(
+        get_chat_model(), RCAReportDraft, prompt, "report_writer", usage
+    )
 
     timeline = [
         entry.model_copy(
@@ -313,8 +354,10 @@ def report_writer(state: InvestigationState) -> dict[str, object]:
         timeline=timeline,
         evidence_table=evidence_table,
         red_herrings=red_herrings,
+        discriminator_scorecard=state.discriminator_scorecard,
         recommended=recommended,
         rejected=rejected,
+        proposed_action_review=state.proposed_action_review,
         customer_impact_summary=draft.customer_impact_summary,
     )
 
@@ -325,8 +368,11 @@ def report_writer(state: InvestigationState) -> dict[str, object]:
         propagation_timeline=timeline,
         evidence_table=evidence_table,
         red_herrings=red_herrings,
+        discriminator_scorecard=state.discriminator_scorecard,
+        ranker_agreement_ratio=state.ranker_agreement_ratio,
         recommended_action=recommended,
         rejected_actions=rejected,
+        proposed_action_review=state.proposed_action_review,
         customer_impact_summary=draft.customer_impact_summary,
         markdown=markdown,
         generated_at=datetime.now(),
@@ -337,4 +383,4 @@ def report_writer(state: InvestigationState) -> dict[str, object]:
             ts=datetime.now(), node="report_writer", kind="completed", message="report written"
         ),
     )
-    return {"report": report, "trace": trace}
+    return {"report": report, "trace": trace, "usage": usage}

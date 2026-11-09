@@ -22,6 +22,9 @@ qih_telecom_synthetic_v1/
 # ---- M5-A: scripts/run_rca.py's saved investigation results (just rca) ----
 **/data/runs/
 
+# ---- M5-B: tests/eval/run_eval.py's raw per-run eval output (just eval) ----
+**/data/eval/
+
 # ---- Python ----
 __pycache__/
 *.py[cod]

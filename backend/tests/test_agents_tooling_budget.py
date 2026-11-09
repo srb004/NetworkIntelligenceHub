@@ -42,7 +42,7 @@ def test_budget_enforced_through_the_real_handler_closure() -> None:
 
     spec = ToolSpec(name="fake_tool", description="d", args_model=_Args, handler=fake_handler)
     budget = ToolCallBudget(limit=2)
-    invoke = _make_handler(spec, AS_OF, "ran_agent", budget, emit=lambda _e: None)
+    invoke = _make_handler(spec, AS_OF, "ran_agent", budget, emit=lambda _e: None, cache={})
 
     invoke(x=1)
     invoke(x=2)
