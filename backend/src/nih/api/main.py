@@ -1,16 +1,19 @@
 """FastAPI application entrypoint.
 
 Where this sits in the flow:
-    uvicorn -> [this module: FastAPI app] -> route handlers (today: GET /health).
+    uvicorn -> [this module: FastAPI app] -> nih.api.routers.* (M6 business
+    endpoints) + GET /health.
 
 What it does:
-    Builds the FastAPI app, wires up logging at startup, and exposes a minimal
-    health check. Business endpoints (/incidents, /rca/run, /ask, ...) are added
-    in later milestones (see docs/02_architecture.md).
+    Builds the FastAPI app, wires up logging at startup, enables CORS for the
+    local Next.js dev server, mounts every M6 router, and exposes a minimal
+    health check.
 
 Key domain notes:
     - /health reports app name, environment, and data backend only -- never
       secrets (tokens, API keys) or Databricks/Power BI identifiers.
+    - CORS is scoped to localhost:3000 (the Next.js dev server) only -- this
+      is a local demo portal, not a public API.
 """
 
 from __future__ import annotations
@@ -19,8 +22,10 @@ import logging
 from importlib.metadata import PackageNotFoundError, version
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
+from nih.api.routers import ask, clock, incidents, kb, overview, powerbi, rca
 from nih.config.logging import setup_logging
 from nih.config.settings import get_settings
 
@@ -30,6 +35,21 @@ setup_logging(settings.log_level)
 logger = logging.getLogger(__name__)
 
 app = FastAPI(title=settings.app_name)
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:3000"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(clock.router)
+app.include_router(overview.router)
+app.include_router(incidents.router)
+app.include_router(rca.router)
+app.include_router(ask.router)
+app.include_router(kb.router)
+app.include_router(powerbi.router)
 
 
 def _package_version() -> str:

@@ -11,8 +11,8 @@ Claude Code updates the Status column when a milestone completes.
 | M3 | Data access layer + as_of-safe agent tools (Databricks + DuckDB fallback) | Construct | ✅ Done |
 | M4 | Knowledge vault RAG | Construct | ✅ Done |
 | M5 | LangGraph multi-agent RCA + eval harness (RS-01..RS-07) | Construct | ⏳ In progress (M5-A done) |
-| M6 | FastAPI backend: REST + SSE agent stream + replay clock + Power BI config | Construct | ☐ |
-| M7 | Portal shell + Overview + Root Cause AI pages | Construct | ☐ |
+| M6 | FastAPI backend: REST + SSE agent stream + replay clock + Power BI config | Construct | ✅ Done |
+| M7 | Portal shell + Overview + Root Cause AI pages | Construct | ✅ Done |
 | M8 | Power BI: semantic model, report pages, embed in portal, replay streamer | Construct | ☐ |
 | M9 | Ask the Network + Knowledge Base pages, polish | Construct | ☐ |
 | M10 | Demo hardening: end-to-end dry run, cached runs, offline mode, demo script | Execute | ☐ |
@@ -274,10 +274,56 @@ fixed:** the hypothesis ranker's exact L2/L3 call is LLM-dependent and was obser
 same alarm evidence but missing the control-group/change correlation) — iterative prompt tuning
 against the full RS-01..RS-07 set is explicitly M5-B/eval-harness work, not M5-A's.
 
-**M6 API** – endpoints per docs/02, SSE streaming, cached runs, OpenAPI docs, tests.
+**M6 API + M7 Portal ✅ (2026-11-09)** — FastAPI backend and Next.js portal built together, each
+new endpoint consumed by a real page before moving on.
 
-**M7 Portal** – sidebar layout per the reference template, Overview (KPI cards, trends, map, incidents) and the
-Root Cause AI page (live trace, evidence cards, ranked hypotheses, topology propagation, approve/reject).
+**Backend** (`backend/src/nih/api/`): seven routers (`clock`, `overview`, `incidents`, `rca`,
+`ask`, `kb`, `powerbi`) mounted on the existing `/health` app, CORS scoped to
+`localhost:3000`. Two small new `nih.tools` modules back the REST endpoints, reusing M3-M5
+unchanged: `tools/overview.py` (KPI cards/trend/site-map points, traffic-weighted — never
+averaged — percentages, over `mart_network_health_15m`, gap-row-safe) and `tools/ask.py` (one
+structured-output LLM call picks a Q01-Q20 template id + params, which `run_query_template`
+still fully validates — CLAUDE.md's "text-to-SQL limited to approved templates" rule holds
+end to end). `POST /api/rca/stream` runs `build_graph().stream(..., stream_mode=["custom",
+"values"])` directly (not `nih.agents.graph`'s two separate stream/invoke entrypoints, which
+would re-run the graph twice) on a worker thread, relayed to the SSE generator through a plain
+`queue.Queue` polled via `asyncio.to_thread`; the `event: report` payload carries the full
+`state.evidence` store alongside the thin `RCAReport`, since the UI's evidence cards need the
+real rows/columns/source-tables `RCAReport.evidence_table` doesn't carry. `GET
+/api/rca/cached/{name}` replays a saved `data/runs/*.json` run's real trace with its gaps
+clamped to `[0.15s, 1.5s]` (`CACHED_REPLAY_MIN/MAX_GAP_SECONDS`) — demo-safe, no LLM call.
+`POST /api/rca/save` persists the last completed `/stream` run from a process-wide, single-slot
+`_last_completed_run` (mirrors `scripts/run_rca.py`'s own no-multi-tenancy simplicity). New
+`NIH_POWERBI_EMBED_URL` setting (plumbed through, M8 fills in a real report). 28 new backend
+tests (API routes with a fake graph/chat model + DuckDB fixtures, plus two `tools/overview.py`
+unit-test files) — 322 unit tests green (`just test`), `ruff`/`mypy --strict` clean (added one
+`ruff` config line: FastAPI's `Depends(...)`-as-default idiom needed
+`flake8-bugbear.extend-immutable-calls`).
+
+**Frontend** (`frontend/src/`): sidebar shell (Monitoring: Overview, BI Dashboards;
+Intelligence: Root Cause AI, Ask the Network, Knowledge Base) + top-bar replay-clock picker
+(demo-moment presets from `GET /api/clock`, hand-curated in `nih.replay.clock` — never the eval
+answer key) + light/dark toggle, all via a typed `src/lib/api.ts`/`types.ts` client and one
+data-fetching hook per resource (`src/hooks/`, components stay presentational). **Overview**:
+4 KPI cards, an ECharts drop%/loss% trend, a react-leaflet/OSM site map (plain SVG scatter
+fallback when `navigator.onLine` is false), and an incidents table whose "Investigate" button
+opens Root Cause AI pre-filled via query params. **Root Cause AI**: question box + Run / "Play
+saved run", a live SSE agent timeline (grouped by node, spinner while running) built on a
+hand-rolled SSE reader (`src/lib/sse.ts` — the browser's `EventSource` can't do the `POST` body
+`/stream` needs), and the final report panel (root cause + confidence badge, discriminator
+scorecard, evidence cards, dismissed red herrings, recommended action with local-only
+Approve/Reject, rejected actions in red, markdown export). **Ask the Network**: chat-style,
+table + one-line summary + template id used. **Knowledge Base**: search -> click a hit to view
+the full document. **BI Dashboards**: iframes `GET /api/powerbi/config`'s `embed_url`, or a
+friendly setup note until M8. `npm run lint` (eslint, including the newer
+`react-hooks/set-state-in-effect` rule — 4 legitimate browser-only-state-on-mount cases
+annotated, not disabled wholesale) and `npm run build` (tsc via Next 16's Turbopack build) both
+clean; smoke-tested by running `just run-api` + `just run-web` together and loading all 5 routes.
+
+**Known gaps for later milestones:** Power BI embed is plumbed but unconfigured (M8); the
+Approve/Reject action buttons are local UI state only, no backend write-back (matches the task
+brief's scope); the site map's fallback is a judgment call (plain SVG scatter, not a second
+tile provider).
 
 **M8 Power BI** – PBIP semantic model (DirectQuery to gold), 3–5 report pages, embedded via MSAL + powerbi-client-react,
 auto page refresh, replay streamer advancing the network clock.

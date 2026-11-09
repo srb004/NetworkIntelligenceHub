@@ -71,6 +71,7 @@ _BLANK_AS_NONE_FIELDS = (
     "powerbi_client_id",
     "powerbi_workspace_id",
     "powerbi_report_id",
+    "powerbi_embed_url",
 )
 
 
@@ -236,6 +237,15 @@ class Settings(BaseSettings):
     powerbi_report_id: str | None = Field(
         default=None,
         description="Power BI report id embedded in the portal's BI dashboard page.",
+    )
+    powerbi_embed_url: str | None = Field(
+        default=None,
+        description=(
+            "Power BI 'secure embed' URL (PPU, presenter signs in with their own "
+            "account -- no service-principal token minted by this backend). "
+            "GET /api/powerbi/config returns this verbatim, or null if unset "
+            "(M8 wires up the real report; M6 just plumbs the setting through)."
+        ),
     )
 
     # --- Agents (nih.agents, M5) ---

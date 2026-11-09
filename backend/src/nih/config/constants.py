@@ -247,6 +247,27 @@ AGENT_TOOL_BUDGET: dict[str, int] = {
 # --- M5-B: hypothesis_ranker self-consistency (task spec default: 3) ---
 RANKER_SELF_CONSISTENCY_K = 3
 
+# --- M6: nih.tools.overview (Overview page KPI cards / site map status colour) ---
+# A site is "critical" on the map/KPI cards when it has an active critical
+# alarm, or its transport loss is well above the healthy floor -- 10x
+# DEGRADED_LOSS_FLOOR_PCT (0.05%), i.e. >=0.5%, a judgment call for overview
+# colouring rather than a sourced threshold (the hero's R3 venue CSRs peak at
+# 2.7-4.3%, comfortably inside this band).
+SITE_HEALTH_CRITICAL_LOSS_MULTIPLIER = 10.0
+# "Degraded" (amber): any active alarm (major/minor/warning, no critical) or
+# loss above the healthy floor but below the critical band above.
+SITE_HEALTH_DEGRADED_LOSS_MULTIPLIER = 1.0
+# Session-drop-rate critical band: 3x SESS_DROP_RATE_HEALTHY_PCT's 1% floor.
+SITE_HEALTH_CRITICAL_DROP_MULTIPLIER = 3.0
+
+# --- M6: nih.api.routers.rca (GET /api/rca/cached/{name} replay timing) ---
+# A saved run's real inter-event gaps are replayed capped to this range, so a
+# multi-minute real LLM gap doesn't stall the demo and a near-zero gap still
+# reads as a live, non-instant trace (demo-safety convenience, not a sourced
+# number).
+CACHED_REPLAY_MIN_GAP_SECONDS = 0.15
+CACHED_REPLAY_MAX_GAP_SECONDS = 1.5
+
 # --- M5-B: action_arbiter severity-aware recommendation ---
 # A weak/precursor signal (incident severity "warning", not "critical") with
 # a top-hypothesis confidence below this threshold recommends ACT-MONITOR-01

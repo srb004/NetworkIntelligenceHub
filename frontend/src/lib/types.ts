@@ -1,0 +1,282 @@
+/**
+ * Shared API types, mirrored field-for-field from the backend's pydantic
+ * response models (backend/src/nih/{tools,agents,api}/**).
+ *
+ * Where this sits in the flow:
+ *   backend JSON responses -> [these types] -> src/hooks/* -> page components.
+ *
+ * Keep in sync by hand: a backend model rename/field change should be
+ * reflected here in the same change, not inferred at runtime.
+ */
+
+// --- Shared primitives (nih.tools.evidence) ---
+
+export interface TimeWindow {
+  start: string;
+  end: string;
+}
+
+export type Verdict = "supports" | "contradicts" | "neutral";
+
+export interface Evidence {
+  evidence_id: string;
+  tool_name: string;
+  title: string;
+  summary: string;
+  verdict: Verdict | null;
+  rows: Record<string, unknown>[];
+  row_count: number;
+  columns: string[];
+  source_tables: string[];
+  query_id: string | null;
+  time_window: TimeWindow | null;
+  as_of: string;
+  generated_at: string;
+  notes: string[];
+}
+
+export interface ToolResult {
+  evidence: Evidence[];
+  warnings: string[];
+}
+
+// --- GET /api/clock ---
+
+export interface DemoMoment {
+  key: string;
+  label: string;
+  as_of: string;
+  description: string;
+}
+
+export interface ClockResponse {
+  default_as_of: string;
+  demo_moments: DemoMoment[];
+}
+
+// --- GET /api/overview ---
+
+export type HealthStatus = "healthy" | "degraded" | "critical";
+
+export interface KpiSummary {
+  as_of: string;
+  latest_interval: string | null;
+  open_incidents: number;
+  degraded_sites: number;
+  total_sites: number;
+  active_alarms: number;
+  root_cause_groups: number;
+  avg_drop_pct: number | null;
+  avg_loss_pct: number | null;
+}
+
+export interface TrendPoint {
+  ts_local: string;
+  avg_drop_pct: number | null;
+  avg_loss_pct: number | null;
+}
+
+export interface SitePoint {
+  site_id: string;
+  ring_id: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  health: HealthStatus;
+  drop_pct: number | null;
+  loss_pct: number | null;
+  alarm_count_total: number;
+}
+
+export interface OverviewResponse {
+  kpis: KpiSummary;
+  trend: TrendPoint[];
+  sites: SitePoint[];
+}
+
+// --- GET /api/incidents (nih.tools.detect) ---
+
+export type AnomalySeverity = "info" | "warning" | "critical";
+
+export interface Anomaly {
+  entity_type: "site" | "cell" | "csr";
+  entity_id: string;
+  ring_id: string | null;
+  signal: string;
+  observed_value: number;
+  baseline_value: number | null;
+  threshold: number;
+  severity: AnomalySeverity;
+  evidence_id: string;
+}
+
+export interface CandidateIncident {
+  incident_id: string;
+  start_local: string;
+  ring_id: string | null;
+  site_ids: string[];
+  top_symptoms: string[];
+  severity: "warning" | "critical";
+  anomalies: Anomaly[];
+  scope: "ring" | "market";
+  rings: string[];
+  core_evidence: Evidence[];
+}
+
+export interface InformationalEntry {
+  ring_id: string;
+  site_ids: string[];
+  note: string;
+}
+
+export interface IncidentsResponse {
+  incidents: CandidateIncident[];
+  informational: InformationalEntry[];
+}
+
+// --- Root Cause AI (nih.agents.state + POST /api/rca/*) ---
+
+export type TraceEventKind =
+  | "started"
+  | "tool_call"
+  | "tool_result"
+  | "finding"
+  | "decision"
+  | "completed"
+  | "error";
+
+export interface TraceEvent {
+  ts: string;
+  node: string;
+  kind: TraceEventKind;
+  message: string;
+  evidence_ids: string[];
+}
+
+export interface Hypothesis {
+  hypothesis_id: string;
+  l1_domain: string;
+  l2_subdomain: string;
+  l3_failure_mode: string;
+  root_cause_object: string;
+  confidence: number;
+  supporting_evidence_ids: string[];
+  contradicting_evidence_ids: string[];
+  narrative: string;
+  dismissed: boolean;
+  dismissed_reason: string | null;
+}
+
+export interface TimelineEntry {
+  ts_local: string;
+  description: string;
+  evidence_ids: string[];
+}
+
+export interface EvidenceRow {
+  evidence_id: string;
+  title: string;
+  summary: string;
+  verdict: Verdict | null;
+  tool_name: string;
+}
+
+export interface RecommendedAction {
+  action_id: string;
+  action_name: string;
+  rationale: string;
+  approval_required: string;
+  risk_tier: number;
+  blast_radius_limit: string;
+}
+
+export interface RejectedAction {
+  action_id: string;
+  action_name: string;
+  reason: string;
+}
+
+export interface PreconditionCheck {
+  name: string;
+  rule_text: string;
+  observed_value: unknown;
+  threshold: unknown;
+  passed: boolean;
+  evidence_id: string | null;
+}
+
+export interface ActionAssessment {
+  action_id: string;
+  action_name: string;
+  eligible: boolean;
+  checks: PreconditionCheck[];
+  failed_checks: PreconditionCheck[];
+  warnings: string[];
+  info: string[];
+  risk_tier: number;
+  approval_required: string;
+  blast_radius_limit: string;
+  verification: string;
+  rollback: string;
+  procedure_doc_id: string | null;
+}
+
+export type DiscriminatorVerdict = "supports" | "contradicts" | "unknown";
+
+export interface DiscriminatorCheck {
+  name: string;
+  passed: boolean | null;
+  detail: string;
+  evidence_ids: string[];
+}
+
+export interface DiscriminatorResult {
+  l3_failure_mode: string;
+  checks: DiscriminatorCheck[];
+  verdict: DiscriminatorVerdict;
+}
+
+export interface RCAReport {
+  incident_id: string | null;
+  summary: string;
+  root_cause: Hypothesis;
+  propagation_timeline: TimelineEntry[];
+  evidence_table: EvidenceRow[];
+  red_herrings: Hypothesis[];
+  recommended_action: RecommendedAction | null;
+  rejected_actions: RejectedAction[];
+  customer_impact_summary: string;
+  markdown: string;
+  generated_at: string;
+  discriminator_scorecard: DiscriminatorResult[];
+  ranker_agreement_ratio: number | null;
+  proposed_action_review: ActionAssessment | null;
+}
+
+export interface RCASaveResponse {
+  name: string;
+  path: string;
+}
+
+/** The `event: report` SSE payload: the report plus its full evidence store. */
+export interface RcaReportPayload {
+  report: RCAReport | null;
+  evidence: Record<string, Evidence>;
+}
+
+// --- POST /api/ask (nih.tools.ask) ---
+
+export interface AskAnswer {
+  question: string;
+  query_id: string | null;
+  template_question: string | null;
+  summary: string;
+  columns: string[];
+  rows: Record<string, unknown>[];
+  warnings: string[];
+}
+
+// --- GET /api/powerbi/config ---
+
+export interface PowerBIConfigResponse {
+  embed_url: string | null;
+}
