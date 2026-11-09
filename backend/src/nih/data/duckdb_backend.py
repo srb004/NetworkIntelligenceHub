@@ -20,6 +20,10 @@ Key domain notes:
       every tool module resolves table names through `backend.table(name)`,
       so it never hardcodes a schema-qualified string and works unchanged
       against either construction mode.
+    - `query()` also runs `nih.data.base.normalize_timezone_columns` (for
+      parity with `DatabricksBackend` -- DuckDB's own `fetchdf()` doesn't
+      produce tz-aware columns in practice, but both backends must guarantee
+      the same naive-wall-clock contract, not just happen to agree on it).
 """
 
 from __future__ import annotations
@@ -35,7 +39,7 @@ import pandas as pd
 
 from nih.config.constants import SCHEMA_NAME_PREFIX
 from nih.config.settings import Settings, get_settings
-from nih.data.base import assert_read_only
+from nih.data.base import assert_read_only, normalize_timezone_columns
 from nih.data.dialect import to_duckdb_params
 from nih.data.errors import DataUnavailableError
 from nih.data.tables import TABLE_MAP
@@ -128,7 +132,9 @@ class DuckDBBackend:
 
         start = time.monotonic()
         try:
-            frame = self._con.execute(statement, dict(params or {})).fetchdf()
+            frame = normalize_timezone_columns(
+                self._con.execute(statement, dict(params or {})).fetchdf()
+            )
         except duckdb.Error as exc:
             raise DataUnavailableError(f"DuckDB query failed: {exc}") from exc
 

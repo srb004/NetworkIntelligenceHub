@@ -14,7 +14,7 @@ What it does:
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 
 import pandas as pd
 import pytest
@@ -396,3 +396,21 @@ def test_event_time_filter_rejects_non_allowlisted_column() -> None:
     """A column outside the allowlist raises, rather than silently building unsafe SQL."""
     with pytest.raises(ValueError, match="not allowlisted"):
         asof.event_time_filter("some_other_column", datetime(2026, 10, 30, 19, 15))
+
+
+# --- Knowledge vault (M4): date-granularity doc_date visibility ---------------
+
+
+def test_kb_doc_visible_at_the_hero_as_of() -> None:
+    """KV-001 (doc_date 2026-10-19) is visible at the hero as_of (30 Oct 19:15)."""
+    assert asof.kb_doc_visible(date(2026, 10, 19), datetime(2026, 10, 30, 19, 15))
+
+
+def test_kb_doc_not_visible_before_its_publication_date() -> None:
+    """KV-001 (doc_date 2026-10-19) must not be visible at any time on 18 Oct."""
+    assert not asof.kb_doc_visible(date(2026, 10, 19), datetime(2026, 10, 18, 23, 59))
+
+
+def test_kb_doc_visible_on_its_own_publication_date() -> None:
+    """A doc is visible at any time on its own doc_date (date granularity, no time-of-day)."""
+    assert asof.kb_doc_visible(date(2026, 10, 19), datetime(2026, 10, 19, 0, 0))

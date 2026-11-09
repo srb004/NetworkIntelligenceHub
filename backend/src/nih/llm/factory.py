@@ -1,0 +1,128 @@
+"""Provider-swappable chat model and embedder construction.
+
+Where this sits in the flow:
+    nih.config.settings (llm_provider, azure_openai_*) -> [this module] ->
+    nih.rag.retriever (get_embedder, M4) and nih.agents (get_chat_model, M5).
+
+What it does:
+    `get_chat_model()` and `get_embedder()` are the only two functions in the
+    codebase that branch on `LLMProvider`. Everything downstream depends on a
+    LangChain `BaseChatModel` or the small `Embedder` protocol, never on
+    `AzureChatOpenAI`/`ChatOpenAI`/`AzureOpenAIEmbeddings`/`OpenAIEmbeddings`
+    directly -- swapping provider is a `Settings` change only.
+
+Key domain notes:
+    - On Azure, the *deployment name* (azure_openai_chat_deployment /
+      azure_openai_embedding_deployment) is what gets passed to the client,
+      not llm_model/embedding_model -- those two fields are for the plain
+      openai.com path only (see settings.py field docstrings).
+    - `Embedder.embed` always returns one vector per input text, in order;
+      callers (nih.rag) must not assume anything about vector normalisation.
+    - Embedders are built with `check_embedding_ctx_length=False`: LangChain's
+      default path estimates token counts via `tiktoken`, which downloads its
+      BPE file from a third-party host on first use -- an avoidable runtime
+      dependency this corpus doesn't need (every chunk is well under any
+      model's context limit). Disabled, `embed_documents` sends texts to the
+      embeddings endpoint directly, same as `scripts/check_openai_key.py`.
+"""
+
+from __future__ import annotations
+
+from typing import Protocol
+
+from langchain_openai import (
+    AzureChatOpenAI,
+    AzureOpenAIEmbeddings,
+    ChatOpenAI,
+    OpenAIEmbeddings,
+)
+
+from nih.config.constants import (
+    EMBEDDING_MAX_RETRIES,
+    EMBEDDING_TIMEOUT_SECONDS,
+    LLM_MAX_RETRIES,
+    LLM_TIMEOUT_SECONDS,
+)
+from nih.config.settings import LLMProvider, Settings, get_settings
+
+
+class Embedder(Protocol):
+    """A text-embedding client, provider-agnostic."""
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        """Embed `texts`, returning one vector per input, in the same order."""
+        ...
+
+
+class _LangChainEmbedder:
+    """Adapts a LangChain `Embeddings` object to the `Embedder` protocol."""
+
+    def __init__(self, embeddings: AzureOpenAIEmbeddings | OpenAIEmbeddings) -> None:
+        self._embeddings = embeddings
+
+    def embed(self, texts: list[str]) -> list[list[float]]:
+        """Embed `texts` via the wrapped LangChain `Embeddings.embed_documents`."""
+        return self._embeddings.embed_documents(texts)
+
+
+def get_chat_model(settings: Settings | None = None) -> AzureChatOpenAI | ChatOpenAI:
+    """Build the configured chat model (M5's LangGraph agents).
+
+    Args:
+        settings: Application settings. Defaults to `get_settings()`.
+
+    Returns:
+        An `AzureChatOpenAI` when `settings.llm_provider` is `azure_openai`,
+        otherwise a plain `ChatOpenAI`.
+    """
+    settings = settings or get_settings()
+
+    if settings.llm_provider == LLMProvider.AZURE_OPENAI:
+        return AzureChatOpenAI(
+            azure_endpoint=settings.azure_openai_endpoint,
+            azure_deployment=settings.azure_openai_chat_deployment,
+            api_version=settings.azure_openai_api_version,
+            api_key=settings.llm_api_key,
+            max_retries=LLM_MAX_RETRIES,
+            timeout=LLM_TIMEOUT_SECONDS,
+        )
+    return ChatOpenAI(
+        model=settings.llm_model,
+        api_key=settings.llm_api_key,
+        max_retries=LLM_MAX_RETRIES,
+        timeout=LLM_TIMEOUT_SECONDS,
+    )
+
+
+def get_embedder(settings: Settings | None = None) -> Embedder:
+    """Build the configured embedder (nih.rag's knowledge vault index).
+
+    Args:
+        settings: Application settings. Defaults to `get_settings()`.
+
+    Returns:
+        An `Embedder` backed by `AzureOpenAIEmbeddings` when
+        `settings.llm_provider` is `azure_openai`, otherwise `OpenAIEmbeddings`.
+    """
+    settings = settings or get_settings()
+
+    embeddings: AzureOpenAIEmbeddings | OpenAIEmbeddings
+    if settings.llm_provider == LLMProvider.AZURE_OPENAI:
+        embeddings = AzureOpenAIEmbeddings(
+            azure_endpoint=settings.azure_openai_endpoint,
+            azure_deployment=settings.azure_openai_embedding_deployment,
+            api_version=settings.azure_openai_api_version,
+            api_key=settings.llm_api_key,
+            max_retries=EMBEDDING_MAX_RETRIES,
+            timeout=EMBEDDING_TIMEOUT_SECONDS,
+            check_embedding_ctx_length=False,
+        )
+    else:
+        embeddings = OpenAIEmbeddings(
+            model=settings.embedding_model,
+            api_key=settings.llm_api_key,
+            max_retries=EMBEDDING_MAX_RETRIES,
+            timeout=EMBEDDING_TIMEOUT_SECONDS,
+            check_embedding_ctx_length=False,
+        )
+    return _LangChainEmbedder(embeddings)

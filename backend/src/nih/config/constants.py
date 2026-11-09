@@ -193,3 +193,37 @@ VOLUME_DROP_RATIO = 0.40
 TRAFFIC_DROP_ALARM_CAUSES = HARDWARE_ALARM_CAUSES | frozenset(
     {"heatingVentCoolingSystemProblem", "temperatureUnacceptable"}
 )
+
+# --- M4: nih.llm.factory (chat model / embedder client resilience) ---
+LLM_MAX_RETRIES = 3
+LLM_TIMEOUT_SECONDS = 60.0
+EMBEDDING_MAX_RETRIES = 3
+EMBEDDING_TIMEOUT_SECONDS = 30.0
+# Azure OpenAI embeddings endpoint request batch size -- small because the
+# whole corpus is ~1.5k words / a few dozen chunks (M4 task spec).
+EMBEDDING_BATCH_SIZE = 16
+
+# --- M4: nih.rag (knowledge vault chunking, build, retrieval) ---
+# scripts/build_kb_index.py output (gitignored; see Settings.kb_index_dir).
+KB_CHUNKS_FILENAME = "kb_chunks.parquet"
+# Delta table scripts/build_kb_index.py writes to, mirroring the other
+# nih_reference tables (taxonomy, action_catalog, kpi_definitions).
+KB_CHUNKS_SCHEMA = "nih_reference"
+KB_CHUNKS_TABLE = "kb_chunks"
+# Staging path for the parquet upload that CREATE OR REPLACE TABLE reads from:
+# a subfolder of the existing nih_reference.kb_docs volume (created by
+# databricks/notebooks/00_setup_schemas_volumes.py) -- no new volume needed.
+# See nih.data.tables's note: this write is script-local, not a nih.data path.
+KB_CHUNKS_VOLUME_PATH = "nih_reference/kb_docs/_build"
+
+# BM25 (Okapi) term-frequency saturation and length-normalisation constants --
+# standard literature defaults (Robertson/Sparck Jones), not tuned to this
+# corpus; reasonable at any corpus size.
+BM25_K1 = 1.5
+BM25_B = 0.75
+# Reciprocal rank fusion's rank-offset constant -- the common default from the
+# original Cormack/Clarke/Buettcher RRF paper, chosen to not over-weight rank 1
+# of either ranking at this corpus's tiny scale (dozens of chunks, not millions).
+RRF_K = 60
+# search_knowledge default result count (M4 task spec).
+KB_DEFAULT_TOP_K = 5

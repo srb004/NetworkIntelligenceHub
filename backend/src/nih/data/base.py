@@ -27,6 +27,16 @@ Key domain notes:
       keyword is scanned for across the *whole* statement -- but only after
       string literals and comments are masked out, so a `SELECT` whose
       string literal happens to contain a word like "delete" is unaffected.
+    - `normalize_timezone_columns`: every `*_local`/`*_utc` column in this
+      dataset is a plain wall-clock value (nih.tools.asof's naive-datetime
+      convention) -- every backend's `query()` runs this before returning,
+      so a connector/warehouse that tags a TIMESTAMP column with a timezone
+      (confirmed: Databricks' Arrow result format tags every TIMESTAMP
+      column "Etc/UTC", which pandas then infers as a native tz-aware
+      `datetime64[us, UTC]` column) can never leak a tz-aware value into a
+      tool -- every `as_of` comparison in `nih.tools.asof` compares against a
+      naive datetime, and pandas raises `TypeError` outright on a naive/aware
+      comparison rather than silently misbehaving.
 """
 
 from __future__ import annotations
@@ -179,3 +189,31 @@ def assert_read_only(sql: str) -> None:
             f"disallowed keyword {forbidden_match.group(0)!r} found in SQL -- only "
             "read-only SELECT/WITH queries (no INSERT/UPDATE/DELETE/MERGE/DDL/etc.) are allowed"
         )
+
+
+def normalize_timezone_columns(df: pd.DataFrame) -> pd.DataFrame:
+    """Convert every tz-aware datetime column to naive wall-clock.
+
+    Every backend's `query()` must call this on its result before returning
+    it, so no tool (or `nih.tools.asof` filter/mask function) ever receives a
+    tz-aware timestamp -- this dataset's `*_local`/`*_utc` columns are always
+    naive wall-clock values by convention (see `nih.tools.asof`).
+
+    Args:
+        df: A query result, possibly containing tz-aware `datetime64` columns.
+
+    Returns:
+        `df` unchanged (no copy) if no column is tz-aware; otherwise a copy
+        with every tz-aware column converted to UTC, then made naive --
+        preserving the correct wall-clock digits even if a column were ever
+        tagged with a non-UTC zone, not merely stripping whatever tag is
+        present.
+    """
+    tz_columns = [col for col in df.columns if isinstance(df[col].dtype, pd.DatetimeTZDtype)]
+    if not tz_columns:
+        return df
+
+    out = df.copy()
+    for column in tz_columns:
+        out[column] = out[column].dt.tz_convert("UTC").dt.tz_localize(None)
+    return out

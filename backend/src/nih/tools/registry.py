@@ -43,6 +43,7 @@ from nih.tools import (
     context,
     detect,
     impact,
+    knowledge,
     network,
     topology,
     transport,
@@ -327,6 +328,30 @@ TOOL_REGISTRY: list[ToolSpec] = [
         ),
         args_model=detect.GroupIncidentsArgs,
         handler=detect.group_incidents,
+    ),
+    ToolSpec(
+        name="search_knowledge",
+        description=(
+            "Searches vendor release notes, upgrade/rollback procedures, "
+            "runbooks and past post-incident reports for passages relevant "
+            "to a free-text question, with a citation (doc_id + section). "
+            "Use to find documented known issues, workarounds, or precedent "
+            "for the symptoms under investigation -- a document published "
+            "after as_of is never returned."
+        ),
+        args_model=knowledge.SearchKnowledgeArgs,
+        handler=knowledge.search_knowledge,
+    ),
+    ToolSpec(
+        name="get_document",
+        description=(
+            "Returns every visible section of one specific knowledge-vault "
+            "document by id (e.g. 'KV-001'). Use once search_knowledge has "
+            "pointed at a document and the full procedure/report is needed, "
+            "not just the matching passage."
+        ),
+        args_model=knowledge.GetDocumentArgs,
+        handler=knowledge.get_document,
     ),
 ]
 

@@ -1,0 +1,52 @@
+# Labelled retrieval-quality queries for the knowledge-vault RAG index (M4).
+#
+# Where this sits in the flow:
+#   backend/tests/test_rag_retrieval_quality.py reads this file, runs
+#   nih.rag.retriever.retrieve with real embeddings against
+#   data/kb/kb_chunks.parquet (built via `just build-kb`), and checks that
+#   each expected doc_id lands within `within_top_k` -- or, for the time-
+#   safety case, that it is NOT returned at all.
+#
+# Source: prompts/M4_knowledge_rag.md "Tests" section.
+
+- name: hero_query_ki7712_top3
+  query: "packet loss and queue drops under heavy load after router upgrade to 7.5.0"
+  as_of: "2026-10-30T19:15:00"
+  expect_doc_id: "KV-001"
+  within_top_k: 3
+
+- name: hero_query_kv004_top5
+  query: "packet loss and queue drops under heavy load after router upgrade to 7.5.0"
+  as_of: "2026-10-30T19:15:00"
+  expect_doc_id: "KV-004"
+  within_top_k: 5
+
+- name: hero_query_time_safety_kv001_hidden
+  query: "packet loss and queue drops under heavy load after router upgrade to 7.5.0"
+  as_of: "2026-10-18T19:15:00"
+  expect_doc_id: "KV-001"
+  not_returned: true
+
+- name: traffic_steering_preconditions_top1
+  query: "preconditions for traffic steering to neighbour cells"
+  as_of: "2026-10-30T19:15:00"
+  expect_doc_id: "KV-006"
+  within_top_k: 1
+
+- name: csr_rollback_top1
+  query: "how to roll back CSR software to previous build"
+  as_of: "2026-10-30T19:15:00"
+  expect_doc_id: "KV-003"
+  within_top_k: 1
+
+- name: sleeping_cell_top1
+  query: "cell carrying no traffic but no alarms"
+  as_of: "2026-10-30T19:15:00"
+  expect_doc_id: "KV-010"
+  within_top_k: 1
+
+- name: gnss_holdover_top1
+  query: "GNSS holdover expired"
+  as_of: "2026-10-30T19:15:00"
+  expect_doc_id: "KV-012"
+  within_top_k: 1

@@ -13,9 +13,12 @@ What it does:
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
+
+import pandas as pd
 import pytest
 
-from nih.data.base import assert_read_only
+from nih.data.base import assert_read_only, normalize_timezone_columns
 from nih.data.errors import QueryNotAllowedError
 
 
@@ -69,3 +72,37 @@ def test_assert_read_only_rejects_lowercase_forbidden_keyword() -> None:
 def test_assert_read_only_allows_forbidden_word_inside_a_string_literal() -> None:
     """A SELECT whose string literal contains the word 'delete' is a plain read, not a write."""
     assert_read_only("SELECT * FROM fact_alarms WHERE additional_text = 'please delete this'")
+
+
+def test_normalize_timezone_columns_strips_tz_preserving_wall_clock() -> None:
+    """A tz-aware column (as Databricks' Arrow format produces) becomes naive, same digits."""
+    df = pd.DataFrame(
+        {
+            "actual_end_local": [
+                datetime(2026, 6, 16, 4, 40, tzinfo=UTC),
+                datetime(2026, 10, 27, 3, 38, tzinfo=UTC),
+            ],
+            "site_id": ["MKC021", "MKC022"],
+        }
+    )
+    assert isinstance(df["actual_end_local"].dtype, pd.DatetimeTZDtype)
+
+    out = normalize_timezone_columns(df)
+
+    assert not isinstance(out["actual_end_local"].dtype, pd.DatetimeTZDtype)
+    assert out["actual_end_local"].tolist() == [
+        datetime(2026, 6, 16, 4, 40),
+        datetime(2026, 10, 27, 3, 38),
+    ]
+    # A naive-datetime comparison -- exactly what asof.py's mask functions do --
+    # must no longer raise TypeError.
+    assert (out["actual_end_local"] > datetime(2026, 1, 1)).all()
+
+
+def test_normalize_timezone_columns_is_a_no_op_when_nothing_is_tz_aware() -> None:
+    """A DataFrame with no tz-aware column is returned unchanged (no copy)."""
+    df = pd.DataFrame({"site_id": ["MKC021"], "value": [1]})
+
+    out = normalize_timezone_columns(df)
+
+    assert out is df

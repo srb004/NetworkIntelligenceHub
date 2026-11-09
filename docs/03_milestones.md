@@ -9,8 +9,8 @@ Claude Code updates the Status column when a milestone completes.
 | M1 | Repo foundation: structure, tooling, config, git init | Construct (setup) | ✅ Done |
 | M2 | Databricks data foundation: bronze → silver → gold + data-quality report | Analyze | ✅ Done |
 | M3 | Data access layer + as_of-safe agent tools (Databricks + DuckDB fallback) | Construct | ✅ Done |
-| M4 | Knowledge vault RAG | Construct | ⏳ Up next |
-| M5 | LangGraph multi-agent RCA + eval harness (RS-01..RS-07) | Construct | ☐ |
+| M4 | Knowledge vault RAG | Construct | ✅ Done |
+| M5 | LangGraph multi-agent RCA + eval harness (RS-01..RS-07) | Construct | ⏳ Up next |
 | M6 | FastAPI backend: REST + SSE agent stream + replay clock + Power BI config | Construct | ☐ |
 | M7 | Portal shell + Overview + Root Cause AI pages | Construct | ☐ |
 | M8 | Power BI: semantic model, report pages, embed in portal, replay streamer | Construct | ☐ |
@@ -155,6 +155,64 @@ M10 hardening: either accept it as realistic noise (the floor is already sourced
 a single-sample loss spike counts as a candidate incident.
 
 **M4 RAG** – vault chunked by heading, embedded, searchable; KI-7712 (KV-001) and KV-004 retrieved for the hero query.
+
+**M4 RAG ✅ (2026-11-09)** — Two companion fixes first: (1) `Settings`' `env_file=".env"` was resolved
+relative to CWD, and every `just` recipe `cd`s into `backend/` first, so the repo-root `.env` (and the
+Azure OpenAI key) was silently never loaded; now resolved absolutely from `_REPO_ROOT =
+Path(__file__).resolve().parents[4]`. (2) `LLMProvider.AZURE_OPENAI` plus `azure_openai_endpoint`/
+`azure_openai_api_version`/`azure_openai_chat_deployment`/`azure_openai_embedding_deployment` added to
+`Settings`; new `nih.llm.factory.get_chat_model()`/`get_embedder()` are the only place provider
+differences live (`AzureChatOpenAI`/`AzureOpenAIEmbeddings` vs `ChatOpenAI`/`OpenAIEmbeddings`) —
+built with `check_embedding_ctx_length=False` since LangChain's default length-safety path downloads a
+`tiktoken` BPE file from a third-party host on first use, an avoidable runtime dependency this corpus
+(every chunk well under any context limit) doesn't need.
+
+Fixing the `.env` bug had two further knock-on effects, both root-caused and fixed centrally rather
+than worked around. **(a) Blank placeholder env values:** the repo-root `.env` has `NIH_DATABRICKS_
+HOST=`/`NIH_DATABRICKS_HTTP_PATH=` present but empty (not omitted) alongside a real `NIH_DATABRICKS_
+TOKEN` — previously invisible since the file never loaded, this broke `DatabricksBackend`'s auth-path
+selection once it did (`databricks_token is not None` took the PAT branch, which then required a host
+that was an empty string, not absent). Fixed with a new `Settings` `model_validator(mode="before")`
+(`_blank_optional_strings_to_none`) that treats a blank/whitespace-only value in any of 13 named
+optional fields as unset, before any other validator runs — so `_derive_databricks_http_path` and
+`DatabricksBackend`'s OAuth-profile fallback both work exactly as if the lines had been omitted, with
+no special-casing anywhere that reads these fields. **(b) tz-aware timestamps:** with the real `.env`
+now applied, 4 integration tests broke — `databricks-sql-connector`'s Arrow result format tags every
+TIMESTAMP column with a timezone ("Etc/UTC"), which pandas infers as a native tz-aware `datetime64[us,
+UTC]` column, and `nih.tools.asof`'s masking functions compare against a naive `datetime`, which pandas
+rejects outright (`TypeError`) rather than silently miscomparing. Fixed centrally: a new
+`nih.data.base.normalize_timezone_columns` converts any tz-aware column to UTC then drops the tz
+(preserving the correct wall-clock digits even if a column were ever tagged with a non-UTC zone, not
+merely stripping whatever tag is present), called by both `DatabricksBackend.query()` and
+`DuckDBBackend.query()` (parity, even though DuckDB doesn't produce tz-aware columns in practice) —
+every `*_local`/`*_utc` column in this dataset is a naive wall-clock value by convention, and no tool
+must ever see otherwise.
+
+Core build: `nih.rag.chunker.chunk_markdown_doc` splits each of the 12 vault documents by heading,
+table rows one-per-chunk (header repeated) — 48 chunks total. `scripts/build_kb_index.py` (`just
+build-kb`) embeds via Azure OpenAI `text-embedding-3-small` (cached by content hash) and writes both
+`data/kb/kb_chunks.parquet` and the Delta table `nih_reference.kb_chunks` (the one write the backend
+makes, via its own script-local connection, never through `nih.data`). `nih.rag.retriever.retrieve`
+hybrid-searches (hand-rolled BM25 + embedding cosine similarity, RRF-fused) in pure Python/numpy over
+the parquet, with a BM25-only fallback when no embedder/network is available. A real retrieval-quality
+gap was found and fixed along the way: BM25/embeddings were scoring each chunk's bare body text, which
+often never repeats its own heading or document title verbatim — "preconditions for traffic steering
+to neighbour cells" ranked KV-006 below three unrelated documents, since KV-006's Preconditions
+section body is a bullet list that never contains the word "preconditions". `chunk_search_text` (title
++ section_path + body) is now what gets embedded/scored instead, fixing this without any further
+retuning (see `docs/adr/0002-rag-design.md`). `nih.tools.asof.kb_doc_visible` adds the vault's one
+visibility rule (date-granularity, since `doc_date` has no time-of-day) as a new Layer 3 alongside the
+existing SQL-fragment/pandas-masking layers. `nih.tools.knowledge.search_knowledge`/`get_document` wrap
+retrieval in the same `Evidence`/`ToolResult` contract as every other tool.
+
+Confirmed against the real, fully-embedded index (48/48 chunks embedded, 0 warnings): hero query
+("packet loss and queue drops under heavy load after router upgrade to 7.5.0") at `as_of = 2026-10-30
+19:15` → rank 2 `KV-001 :: 5. Known issues > KI-7712`, rank 3 `KV-004 :: Root cause`; the same query at
+`as_of = 2026-10-18` returns no `KV-001` chunk at all. Labelled set
+(`backend/tests/data/kb_queries.yaml`, `backend/tests/test_rag_retrieval_quality.py`): **hit@1 = 5/6,
+hit@3 = 6/6, hit@5 = 6/6**. 235 tests green (`just test`: 210 unit, up from 164; `just test-integration`:
+25/25, up from 24, every pre-existing hero/RS-02/17-Oct/query-library scenario still passing alongside
+the new retrieval-quality test against real embeddings). M5 (LangGraph agents) is next.
 
 **M5 Agents** – LangGraph graph per docs/02; streamed trace; deterministic action precondition checks;
 eval harness scores RS-01..RS-07 (root cause, action, avoided action) and writes a report. Target ≥ 6/7 with the hero correct.

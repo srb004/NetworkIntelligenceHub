@@ -14,8 +14,10 @@ What it does:
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any
 
+import pandas as pd
 import pytest
 
 from nih.config.settings import Settings
@@ -26,6 +28,8 @@ class _FakeCursor:
     """A minimal DB-API cursor stub recording the last `execute()` call."""
 
     captured: dict[str, Any] = {}
+    rows: list[tuple[Any, ...]] = [(1,)]
+    columns: list[str] = ["one"]
 
     def __enter__(self) -> _FakeCursor:
         return self
@@ -38,10 +42,10 @@ class _FakeCursor:
 
     @property
     def description(self) -> list[tuple[str]]:
-        return [("one",)]
+        return [(name,) for name in _FakeCursor.columns]
 
-    def fetchall(self) -> list[tuple[int]]:
-        return [(1,)]
+    def fetchall(self) -> list[tuple[Any, ...]]:
+        return _FakeCursor.rows
 
 
 class _FakeConnection:
@@ -145,3 +149,29 @@ def test_table_returns_fully_qualified_backtick_identifier() -> None:
     backend = DatabricksBackend(settings)
 
     assert backend.table("fact_alarms") == "`my_catalog`.`nih_gold`.`fact_alarms`"
+
+
+def test_query_normalizes_tz_aware_columns_to_naive(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A tz-aware TIMESTAMP column from the connector comes back naive, same wall clock."""
+
+    def fake_connect(**kwargs: Any) -> _FakeConnection:
+        return _FakeConnection()
+
+    monkeypatch.setattr("databricks.sql.connect", fake_connect)
+    monkeypatch.setattr("databricks.sdk.core.Config", _FakeOAuthConfig)
+    monkeypatch.setattr(_FakeCursor, "columns", ["site_id", "actual_end_local"])
+    monkeypatch.setattr(
+        _FakeCursor,
+        "rows",
+        [("MKC021", datetime(2026, 6, 16, 4, 40, tzinfo=UTC))],
+    )
+
+    settings = Settings(_env_file=None, data_backend="databricks", databricks_profile="CD_Cluster")
+    backend = DatabricksBackend(settings)
+
+    df = backend.query("SELECT site_id, actual_end_local FROM fact_changes")
+
+    assert not isinstance(df["actual_end_local"].dtype, pd.DatetimeTZDtype)
+    assert df["actual_end_local"].iloc[0] == datetime(2026, 6, 16, 4, 40)

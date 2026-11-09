@@ -14,9 +14,17 @@ Key domain notes:
     - `nih_eval` is never reachable here: this backend only ever resolves
       identifiers through `nih.data.tables.TABLE_MAP`, which has no entry for
       it (see CLAUDE.md hard rule 2 and docs/02_architecture.md).
-    - `pyarrow` is not installed (the demo intentionally avoids that extra
-      dependency -- see the M3-A plan), so results are fetched via the plain
-      DB-API `cursor.fetchall()` + `cursor.description`, not `fetchall_arrow`.
+    - Results are fetched via the plain DB-API `cursor.fetchall()` +
+      `cursor.description`, not `fetchall_arrow` -- unrelated to `pyarrow`
+      becoming a dependency in M4 (for `nih.rag`'s local parquet I/O only).
+    - `query()` runs every result through
+      `nih.data.base.normalize_timezone_columns` before returning: the
+      connector's Arrow result format tags every TIMESTAMP column with a
+      timezone (confirmed "Etc/UTC"), which pandas infers as a native
+      tz-aware `datetime64[us, UTC]` column -- this dataset's `*_local`/
+      `*_utc` columns are naive wall-clock values by convention, so a
+      tz-aware column must never reach a tool (M4 regression, found and
+      fixed centrally here and in `duckdb_backend.py`).
 """
 
 from __future__ import annotations
@@ -29,7 +37,7 @@ from typing import TYPE_CHECKING, Any
 import pandas as pd
 
 from nih.config.settings import Settings, get_settings
-from nih.data.base import assert_read_only
+from nih.data.base import assert_read_only, normalize_timezone_columns
 from nih.data.dialect import to_databricks_params
 from nih.data.errors import DataUnavailableError
 from nih.data.tables import resolve
@@ -164,7 +172,7 @@ class DatabricksBackend:
                 logger.warning("Databricks connection failed, retrying once", exc_info=exc)
 
         duration_ms = (time.monotonic() - start) * 1000
-        frame = pd.DataFrame(list(rows), columns=columns)
+        frame = normalize_timezone_columns(pd.DataFrame(list(rows), columns=columns))
         logger.info(
             "Databricks query complete",
             extra={"row_count": len(frame), "duration_ms": round(duration_ms, 1)},

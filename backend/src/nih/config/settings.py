@@ -15,6 +15,10 @@ Key domain notes:
       logs, tracebacks, or `repr()` output by accident.
     - The replay default `as_of` is the hero-incident cutoff used throughout the
       demo (see docs/01_plan.md): 30 Oct 2026, 19:15 local time.
+    - `env_file` is resolved to absolute paths from this module's own location
+      (`_REPO_ROOT`), not from the current working directory -- every `just`
+      recipe `cd`s into `backend/` first, so a plain relative ".env" would
+      silently never find the repo-root .env (M4 bugfix).
 """
 
 from __future__ import annotations
@@ -22,9 +26,18 @@ from __future__ import annotations
 from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
+from typing import Any
 
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Repo root, resolved from this module's own file location -- NOT from the
+# current working directory. Every `just` recipe does `cd backend && ...`
+# before running Python, so a plain relative `env_file=".env"` (pydantic-
+# settings' default resolution, relative to CWD) silently never finds the
+# repo-root .env and settings fall back to field defaults with no error.
+# parents: config -> nih -> src -> backend -> <repo root>.
+_REPO_ROOT = Path(__file__).resolve().parents[4]
 
 # Replay default: the hero-incident (INC-1016) detection cutoff used across every
 # demo scenario unless a specific replay scenario overrides it. See
@@ -37,6 +50,28 @@ DEFAULT_REPLAY_AS_OF = "2026-10-30T19:15:00"
 DEFAULT_DATABRICKS_CATALOG = "dbx_migration_poc"
 DEFAULT_DATABRICKS_WAREHOUSE_ID = "0419731c9b641b8d"
 DEFAULT_DATABRICKS_PROFILE = "CD_Cluster"
+
+# Every field typed `X | None` (optional): a blank/whitespace-only value here
+# (e.g. a placeholder line left as `NIH_DATABRICKS_HOST=` in .env, rather
+# than omitted) is treated as "unset", not as a real empty-string value --
+# see Settings._blank_optional_strings_to_none. Deliberately excludes
+# required-with-a-default fields like app_name/databricks_catalog, where an
+# empty value would be a real misconfiguration, not a placeholder.
+_BLANK_AS_NONE_FIELDS = (
+    "databricks_host",
+    "databricks_http_path",
+    "databricks_token",
+    "databricks_profile",
+    "databricks_warehouse_id",
+    "llm_api_key",
+    "azure_openai_endpoint",
+    "azure_openai_chat_deployment",
+    "azure_openai_embedding_deployment",
+    "powerbi_tenant_id",
+    "powerbi_client_id",
+    "powerbi_workspace_id",
+    "powerbi_report_id",
+)
 
 
 class AppEnv(StrEnum):
@@ -58,6 +93,7 @@ class LLMProvider(StrEnum):
     """Which LLM provider nih.agents calls (kept swappable per CLAUDE.md)."""
 
     OPENAI = "openai"
+    AZURE_OPENAI = "azure_openai"
 
 
 class Settings(BaseSettings):
@@ -70,7 +106,10 @@ class Settings(BaseSettings):
 
     model_config = SettingsConfigDict(
         env_prefix="NIH_",
-        env_file=".env",
+        # Repo-root .env first, optional backend/.env second (later files
+        # override earlier ones) -- both resolved absolutely from _REPO_ROOT
+        # so loading works regardless of the process's CWD.
+        env_file=(_REPO_ROOT / ".env", _REPO_ROOT / "backend" / ".env"),
         env_file_encoding="utf-8",
         extra="ignore",
     )
@@ -155,6 +194,31 @@ class Settings(BaseSettings):
         default="text-embedding-3-small",
         description="Embedding model used by nih.rag for the knowledge vault index.",
     )
+    azure_openai_endpoint: str | None = Field(
+        default=None,
+        description=(
+            "Azure OpenAI resource endpoint, e.g. https://xxxx.openai.azure.com/. "
+            "Required when llm_provider is azure_openai."
+        ),
+    )
+    azure_openai_api_version: str = Field(
+        default="2025-01-01-preview",
+        description="Azure OpenAI REST API version used for both chat and embedding calls.",
+    )
+    azure_openai_chat_deployment: str | None = Field(
+        default=None,
+        description=(
+            "Azure OpenAI deployment name for chat completions (M5). On Azure, the "
+            "deployment name is what gets passed as the model -- not llm_model."
+        ),
+    )
+    azure_openai_embedding_deployment: str | None = Field(
+        default=None,
+        description=(
+            "Azure OpenAI deployment name for embeddings (nih.rag). On Azure, the "
+            "deployment name is what gets passed as the model -- not embedding_model."
+        ),
+    )
 
     # --- Power BI ---
     powerbi_tenant_id: str | None = Field(
@@ -205,6 +269,44 @@ class Settings(BaseSettings):
             "scripts/export_gold_parquet.py's output. Gitignored."
         ),
     )
+
+    # --- Knowledge vault RAG (nih.rag) ---
+    kb_index_dir: Path = Field(
+        default=Path("data/kb"),
+        description=(
+            "Directory holding kb_chunks.parquet, scripts/build_kb_index.py's "
+            "output and nih.rag.retriever's input. Gitignored."
+        ),
+    )
+
+    @model_validator(mode="before")
+    @classmethod
+    def _blank_optional_strings_to_none(cls, data: Any) -> Any:
+        """Treat a blank/whitespace-only value in an optional field as unset.
+
+        Runs before field validation/coercion, directly on the dict already
+        merged from init kwargs + environment + `.env` -- so a placeholder
+        line left as `NIH_DATABRICKS_HOST=` (blank, not omitted) behaves
+        exactly like an omitted one, with no special-casing needed anywhere
+        that reads these fields later (e.g. `_derive_databricks_http_path`
+        below, or `DatabricksBackend`'s auth-path selection).
+
+        Args:
+            data: The raw merged settings data, or anything else (passed
+                through unchanged -- pydantic-settings always calls this
+                with a dict, but a "before" validator must handle any input).
+
+        Returns:
+            `data`, with every blank value in `_BLANK_AS_NONE_FIELDS` replaced
+            by `None`.
+        """
+        if not isinstance(data, dict):
+            return data
+        for field_name in _BLANK_AS_NONE_FIELDS:
+            value = data.get(field_name)
+            if isinstance(value, str) and not value.strip():
+                data[field_name] = None
+        return data
 
     @model_validator(mode="after")
     def _derive_databricks_http_path(self) -> Settings:

@@ -20,6 +20,7 @@ from nih.tools import (
     context,
     detect,
     impact,
+    knowledge,
     network,
     topology,
     transport,
@@ -37,6 +38,7 @@ _DOMAIN_MODULES = [
     impact,
     actions,
     detect,
+    knowledge,
 ]
 
 

@@ -16,6 +16,9 @@ What it does:
        after the SQL round-trip, for rules that are per-row conditional
        (ticket status, change status) or involve string parsing (work notes)
        not well suited to portable SQL.
+    3. In-memory knowledge-vault visibility (`kb_doc_visible`, M4) -- no SQL
+       table is involved (nih.rag.retriever reads a local parquet file
+       directly), so this is a plain Python predicate rather than a `*_filter`.
 
     No domain tool module re-implements a visibility rule locally; a future
     correction to any rule touches only this file.
@@ -35,7 +38,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Any
 
 import pandas as pd
@@ -427,3 +430,26 @@ def mask_dispatch_future_fields(df: pd.DataFrame, as_of_local: datetime) -> pd.D
             if column in out.columns:
                 out.loc[completes_future, column] = None
     return out
+
+
+# --- Layer 3: in-memory knowledge-vault visibility (no SQL table involved) --
+
+
+def kb_doc_visible(doc_date: date, as_of_local: datetime) -> bool:
+    """Whether a knowledge-vault document was published by `as_of`.
+
+    `_doc_index.csv`'s `doc_date` carries no time-of-day, so this compares at
+    date granularity: a document dated on or before `as_of`'s calendar date is
+    visible, regardless of what time of day `as_of` is. This is the rule that
+    makes KV-001 (`doc_date = 2026-10-19`) visible at the hero `as_of`
+    (30 Oct 19:15) but hidden at the time-safety test's `as_of` of any time on
+    18 Oct, since `2026-10-19 > 2026-10-18` either way.
+
+    Args:
+        doc_date: The document's publication date.
+        as_of_local: The replay clock.
+
+    Returns:
+        `True` iff `doc_date <= as_of_local.date()`.
+    """
+    return doc_date <= as_of_local.date()

@@ -1,4 +1,4 @@
-# Tools catalog (M3-A + M3-B)
+# Tools catalog (M3-A + M3-B + M4)
 
 Every function below lives in `backend/src/nih/tools/`, is registered in `nih.tools.registry`, takes
 an `as_of` (naive local datetime, except where noted) and a `backend: DataBackend | None = None`
@@ -262,6 +262,32 @@ Turns raw KPI drift into something worth investigating, before a root cause is k
 `tests/eval/detection_report.py` (the only file allowed to read `qih_telecom_synthetic_v1/eval/`)
 scores this pair against all 15 ground-truth incidents (13/13 real-fault incidents detected, 2
 negative controls correctly produce no incident) — run via `just detection-report`.
+
+## knowledge.py — Knowledge vault RAG (M4)
+
+Unlike every tool above, there is no `DataBackend` here: the index is a local parquet file
+(`data/kb/kb_chunks.parquet`, built by `scripts/build_kb_index.py` / `just build-kb`) loaded via
+`nih.rag.index.get_knowledge_index()`, mirroring `nih.data.factory.get_backend()`'s cached-singleton
+pattern; both tools take an `index: KnowledgeIndex | None = None` instead of `backend`.
+
+### `search_knowledge(query, as_of, k=5, doc_types=None, index=None) -> ToolResult`
+- **Purpose:** hybrid (BM25 + embedding, RRF-fused) search over release notes, upgrade/rollback
+  procedures, runbooks, and post-incident reports — `nih.rag.retriever.retrieve`. Returns one
+  `Evidence` whose rows are the ranked hits (`doc_id`, `title`, `doc_type`, `owner`, `doc_date`,
+  `section_path`, `snippet`, `score`).
+- **as_of rule:** `nih.tools.asof.kb_doc_visible(doc_date, as_of)` — date-granularity (`doc_date`
+  carries no time-of-day): a document is visible iff `doc_date <= as_of.date()`.
+- **Sample (real data, hero `as_of` = 2026-10-30 19:15):** `"packet loss and queue drops under heavy
+  load after router upgrade to 7.5.0"` → rank 2 `KV-001 :: 5. Known issues > KI-7712`, rank 3 `KV-004
+  :: Root cause`; the same query at `as_of = 2026-10-18` returns no `KV-001` chunk at all (published
+  19 Oct). Labelled set (`backend/tests/data/kb_queries.yaml`): hit@1 = 5/6, hit@3 = 6/6, hit@5 = 6/6.
+
+### `get_document(doc_id, as_of, index=None) -> ToolResult`
+- **Purpose:** every visible chunk of one document by id (e.g. `"KV-001"`) — the full
+  procedure/report, once `search_knowledge` has pointed at it.
+- **as_of rule:** same `kb_doc_visible` check as `search_knowledge`, applied to the whole document;
+  an unknown `doc_id` or one not yet visible returns an empty result with a warning (distinct
+  messages for each case).
 
 ## registry.py
 

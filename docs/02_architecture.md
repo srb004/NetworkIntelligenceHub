@@ -32,7 +32,7 @@
 | Data platform | Databricks UC, SQL warehouse | Main source. Catalog name from env `DATABRICKS_CATALOG`. |
 | Offline fallback | DuckDB over the same silver/gold logic | Same tool interface, switched by `NIH_DATA_BACKEND=databricks\|duckdb`. |
 | Agents | LangGraph + LangChain, OpenAI | Model name from env; provider-agnostic wrapper. |
-| RAG | Chunked Markdown vault; embeddings (OpenAI); Databricks Vector Search or local Chroma | Cite doc_id + section. |
+| RAG | Chunked Markdown vault; hybrid BM25 + Azure OpenAI embeddings, pure Python/numpy (M4) | Cite doc_id + section. Databricks Vector Search is the scale-up path (ADR 0002). |
 | API | FastAPI, pydantic v2, SSE | `/incidents`, `/rca/run` (stream), `/ask`, `/kb/search`, `/overview`, `/replay/clock`, `/powerbi/config`. |
 | Frontend | Next.js App Router, TS strict, Tailwind, shadcn/ui, ECharts, React Flow, map | Layout follows the reference admin template: left sidebar, KPI cards, charts, tables. |
 | BI | Power BI PPU, DirectQuery to Databricks, auto page refresh | Embed for your organization; presenter signs in (MSAL); token type Aad. |
@@ -69,6 +69,11 @@ bind-parameter syntax (`:name` vs DuckDB's `$name`) and builds portable `IN (...
 never writes `INTERVAL` arithmetic (computed in Python instead) or Spark-only `date()`/`hour()`.
 `cache.py` is a hand-rolled LRU+TTL cache (`CachingBackend`) that `factory.get_backend()` wraps
 around either concrete backend when `Settings.query_cache_enabled` is true (off in tests).
+`base.py`'s `normalize_timezone_columns` (M4) is run by both backends' `query()` before returning: a
+connector/warehouse that tags a TIMESTAMP column with a timezone (confirmed: Databricks' Arrow result
+format tags every TIMESTAMP column "Etc/UTC") must never leak a tz-aware value into a tool, since every
+`*_local`/`*_utc` column in this dataset is a naive wall-clock value by convention and `nih.tools.asof`
+compares against naive datetimes throughout.
 
 ## Tools layer (M3-A)
 
@@ -136,3 +141,35 @@ incident into a single `scope="market"` incident and attaches any active CORE al
 `qih_telecom_synthetic_v1/eval/` — scores this pair's recall against all 15 ground-truth incidents:
 13/13 real-fault incidents detected, with both negative-control incidents (expected event load; mains
 failure with no service impact) correctly producing no incident (`just detection-report`).
+
+## Knowledge vault RAG (M4)
+
+`backend/src/nih/rag/chunker.py` splits each of the 12 `knowledge_vault/*.md` documents by heading
+(`#`/`##`/`###`, 48 chunks total across the real corpus), keeping the H2/H3 heading chain as
+`section_path`; a Markdown table's rows become one chunk each, header repeated (KV-001's "Known
+issues" table yields a standalone `5. Known issues > KI-7712` chunk with the full buffer-exhaustion
+workaround text). `chunk_search_text` (title + section_path + body) is what actually gets embedded
+and BM25-scored, not the bare body — confirmed against the real index that bare-body BM25 misses a
+query naming a heading or document the body never repeats verbatim (e.g. "preconditions for traffic
+steering" against KV-006's Preconditions section, whose bullet list never contains the word
+"preconditions"). `scripts/build_kb_index.py` (`just build-kb`) reads the vault read-only, embeds via
+`nih.llm.factory.get_embedder()` (Azure OpenAI `text-embedding-3-small`, batched, cached by
+`content_hash` so unchanged chunks are never re-embedded), and writes both
+`data/kb/kb_chunks.parquet` (gitignored) and the Delta table `nih_reference.kb_chunks` — the one
+write the backend makes, via its own short-lived `databricks-sql-connector` connection, never through
+`nih.data`'s read-only-guarded path.
+
+`backend/src/nih/rag/retriever.py` is pure Python/numpy hybrid search over the parquet in memory: a
+hand-rolled BM25 (Okapi, `BM25_K1`/`BM25_B`) with a tokenizer that keeps hyphenated/dotted ids as
+single tokens (`ki-7712`, `7.5.0`, `sb-highload`), plus embedding cosine similarity when available,
+fused by reciprocal rank fusion (`RRF_K`). If no embedder is configured, the index has no embeddings,
+or the live embedding call fails, retrieval falls back to BM25-only with a warning — no vector
+database at this corpus size (~1.5k words); `docs/adr/0002-rag-design.md` covers Databricks Vector
+Search as the scale-up path. `nih.tools.asof.kb_doc_visible(doc_date, as_of)` is the vault's one
+visibility rule — date-granularity, since `doc_date` carries no time-of-day — applied before scoring,
+never after. `nih.tools.knowledge.search_knowledge`/`get_document` wrap `retrieve` in the same
+`Evidence`/`ToolResult` contract as every other tool. Confirmed against the real, fully-embedded
+index: the hero query ("packet loss and queue drops under heavy load after router upgrade to 7.5.0")
+at `as_of = 2026-10-30 19:15` returns the KI-7712 chunk rank 2 and KV-004 rank 3; at `as_of =
+2026-10-18`, KV-001 (published 19 Oct) is absent from the results entirely. Across the labelled set in
+`backend/tests/data/kb_queries.yaml`: hit@1 = 5/6, hit@3 = 6/6, hit@5 = 6/6.

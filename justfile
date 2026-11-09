@@ -46,6 +46,15 @@ test-integration:
 export-parquet:
     cd backend && uv run python ../scripts/export_gold_parquet.py
 
+# Build/refresh the knowledge-vault RAG index: chunk + embed the read-only
+# reference pack's knowledge_vault/, writing data/kb/kb_chunks.parquet
+# (gitignored) and the nih_reference.kb_chunks Delta table. Needs an Azure
+# OpenAI key (NIH_LLM_API_KEY) for real embeddings -- falls back to a
+# BM25-only index with a warning if one isn't configured -- and the
+# CD_Cluster OAuth profile for the Delta write.
+build-kb:
+    cd backend && uv run python ../scripts/build_kb_index.py
+
 # Score nih.tools.detect's anomaly/incident detection recall against the
 # ground-truth answer key (the only code path allowed to read
 # qih_telecom_synthetic_v1/eval/ -- see tests/eval/detection_report.py).
