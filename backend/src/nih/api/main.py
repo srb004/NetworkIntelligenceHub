@@ -26,6 +26,8 @@ Key domain notes:
 from __future__ import annotations
 
 import logging
+import os
+import threading
 from importlib.metadata import PackageNotFoundError, version
 
 from fastapi import FastAPI
@@ -34,10 +36,12 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from nih.api.deps import get_data_backend
 from nih.api.routers import ask, clock, incidents, kb, overview, powerbi, rca
 from nih.config.logging import setup_logging
 from nih.config.settings import get_settings
 from nih.llm.factory import check_llm_reachable
+from nih.replay.clock import DEMO_MOMENTS
 
 settings = get_settings()
 setup_logging(settings.log_level)
@@ -105,6 +109,25 @@ app.include_router(rca.router)
 app.include_router(ask.router)
 app.include_router(kb.router)
 app.include_router(powerbi.router)
+
+
+@app.on_event("startup")
+def _warm_overview_cache() -> None:
+    """Pre-compute the Overview for every demo moment in a background thread.
+
+    On the Databricks backend an uncached Overview costs ~30 s of warehouse round
+    trips (see routers/overview.py). Warming the demo moments at startup means the
+    presenter's clicks are instant. Daemon thread: never blocks or fails startup.
+    """
+    if os.environ.get("NIH_SKIP_WARMUP") == "1":  # tests / quick restarts
+        return
+    moments = [m.as_of for m in DEMO_MOMENTS]
+    threading.Thread(
+        target=overview.warm_overview_cache,
+        args=(moments, get_data_backend()),
+        name="overview-warmup",
+        daemon=True,
+    ).start()
 
 
 def _package_version() -> str:

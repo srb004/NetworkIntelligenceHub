@@ -30,6 +30,7 @@ Key domain notes:
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
@@ -63,7 +64,11 @@ class DatabricksBackend:
             settings: Application settings. Defaults to `get_settings()`.
         """
         self._settings = settings or get_settings()
-        self._connection: Connection | None = None
+        # One connection PER THREAD. databricks-sql-connector connections are not
+        # safe to share across threads (PEP 249 threadsafety=1), and the app does
+        # query from several threads: parallel LangGraph specialists, the SSE
+        # worker thread and the Overview warm-up thread (fix, 9 Nov).
+        self._local = threading.local()
 
     def _resolve_connect_kwargs(self) -> dict[str, Any]:
         """Build the keyword arguments for `databricks.sql.connect`.
@@ -124,8 +129,17 @@ class DatabricksBackend:
             "catalog": settings.databricks_catalog,
         }
 
+    @property
+    def _connection(self) -> Connection | None:
+        """This thread's connection, if one is open."""
+        return getattr(self._local, "connection", None)
+
+    @_connection.setter
+    def _connection(self, value: Connection | None) -> None:
+        self._local.connection = value
+
     def _connect(self) -> Connection:
-        """Open (or return the existing) Databricks SQL connection."""
+        """Open (or return this thread's existing) Databricks SQL connection."""
         if self._connection is not None:
             return self._connection
 
