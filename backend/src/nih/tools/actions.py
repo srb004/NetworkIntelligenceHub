@@ -52,7 +52,7 @@ from nih.data.base import DataBackend
 from nih.data.factory import get_backend
 from nih.tools import alarms, changes, context, network, transport
 from nih.tools import asof as asof_module
-from nih.tools.evidence import Evidence
+from nih.tools.evidence import Evidence, ToolResult
 
 logger = logging.getLogger(__name__)
 
@@ -229,12 +229,29 @@ def _is_impact_ongoing(node_ids: Sequence[str], as_of: datetime, backend: DataBa
 # --- One _check_* function per action_id -------------------------------------
 
 
+def _target_cell_kpis(targets: ActionTargets, as_of: datetime, backend: DataBackend) -> ToolResult:
+    """Cell KPIs for an action's targets, tolerant of how the targets were resolved.
+
+    `network.get_cell_kpis` needs exactly one of `cell_ids` / `site_ids`. The
+    arbiter sometimes resolves an incident only to sites (no cell list), which
+    made STEER-01 / CELL-RST-01 assessments crash with "requires exactly one
+    of cell_ids or site_ids" (seen in the UI trace, 9 Nov). Prefer cells, fall
+    back to every cell at the target sites, and with neither return an empty
+    result so the checks report "unknown" instead of failing the whole step.
+    """
+    if targets.cell_ids:
+        return network.get_cell_kpis(as_of, cell_ids=targets.cell_ids, backend=backend)
+    if targets.site_ids:
+        return network.get_cell_kpis(as_of, site_ids=targets.site_ids, backend=backend)
+    return ToolResult(warnings=["no cell or site targets resolved; cell KPI checks are unknown"])
+
+
 def _check_steer_01(targets: ActionTargets, as_of: datetime, backend: DataBackend) -> _CheckOutcome:
     checks: list[PreconditionCheck] = []
     info: list[str] = []
     evidence: list[Evidence] = []
 
-    cell_result = network.get_cell_kpis(as_of, cell_ids=targets.cell_ids, backend=backend)
+    cell_result = _target_cell_kpis(targets, as_of, backend)
     evidence += cell_result.evidence
     max_prb = (
         max(row["prb_util_dl_pct"] for row in cell_result.evidence[0].rows)
@@ -536,7 +553,7 @@ def _check_cell_rst_01(
 ) -> _CheckOutcome:
     checks = []
     evidence: list[Evidence] = []
-    cell_result = network.get_cell_kpis(as_of, cell_ids=targets.cell_ids, backend=backend)
+    cell_result = _target_cell_kpis(targets, as_of, backend)
     evidence += cell_result.evidence
     rows = cell_result.evidence[0].rows if cell_result.evidence else []
     max_volume = max((r["dl_volume_gb"] for r in rows), default=None)
