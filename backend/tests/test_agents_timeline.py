@@ -86,14 +86,15 @@ def test_build_timeline_falls_back_to_most_recent_row_with_no_matching_claim() -
     assert timeline[0].ts_local == datetime(2026, 10, 29, 2, 3)
 
 
-def test_build_timeline_uses_compare_rings_time_window_start() -> None:
+def test_build_timeline_uses_compare_rings_time_window_end() -> None:
+    """The comparison describes the state AT the end of its window, not its start."""
     window = TimeWindow(start=datetime(2026, 10, 30, 18, 30), end=datetime(2026, 10, 30, 19, 15))
     evidence = {"cr": _ev("cr", "compare_rings", [{"node_id": "A"}], time_window=window)}
 
     timeline = build_timeline(evidence, [], ["cr"])
 
     assert len(timeline) == 1
-    assert timeline[0].ts_local == window.start
+    assert timeline[0].ts_local == window.end
 
 
 def test_build_timeline_skips_evidence_with_no_registered_event_time_column() -> None:

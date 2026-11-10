@@ -44,6 +44,7 @@ Must NOT:
 from __future__ import annotations
 
 from datetime import datetime
+from pathlib import Path
 
 from pydantic import BaseModel, Field
 
@@ -75,6 +76,13 @@ from nih.tools.actions import ActionAssessment
 from nih.tools.evidence import Evidence
 
 _SUMMARY_BLOCK_WORD_LIMIT = 70
+
+# `agents/prompts/report_writer.md` is this node's system prompt (same convention
+# as `_specialist_base.py`'s `_PROMPTS_DIR` for the specialists) -- in particular
+# its "Choosing the 3 evidence bullets" section, which the inline prompt below
+# does not duplicate.
+_PROMPTS_DIR = Path(__file__).resolve().parent.parent / "prompts"
+_SYSTEM_PROMPT = (_PROMPTS_DIR / "report_writer.md").read_text(encoding="utf-8")
 
 _NO_FAULT_HYPOTHESIS = Hypothesis(
     hypothesis_id="no-fault",
@@ -252,11 +260,30 @@ def _trim_to_word_limit(parts: list[str], limit: int) -> list[str]:
     return [" ".join(w) for w in words]
 
 
+def _alternative_text(
+    recommended: RecommendedAction | None, assessments: list[ActionAssessment]
+) -> str:
+    """The "alternative" line of the Resolve-now block: the next ELIGIBLE remediation.
+
+    Previously this showed the recommended action's own *undo* step (e.g. "Revert to
+    SB-DEFAULT"), which reads as if reverting were an alternative fix -- wrong (seen in
+    the 10 Nov hero export). Prefer another eligible, non-monitor action (e.g. the
+    software rollback); fall back to monitoring only if nothing else is eligible.
+    """
+    if recommended is None:
+        return "No eligible action identified; monitor only."
+    for a in sorted(assessments, key=lambda a: a.risk_tier):
+        if a.eligible and a.action_id != recommended.action_id and "MONITOR" not in a.action_id:
+            return f"{a.action_name} ({a.action_id}), approval: {a.approval_required}"
+    return "Monitor only if the action cannot be approved in time."
+
+
 def _build_summary(
     draft: RCAReportDraft,
     root_cause: Hypothesis,
     recommended: RecommendedAction | None,
     evidence: dict[str, Evidence],
+    assessments: list[ActionAssessment] | None = None,
 ) -> StructuredSummary:
     """Compose the final `StructuredSummary` from the LLM's prose + code-decided facts.
 
@@ -276,7 +303,7 @@ def _build_summary(
     expected_outcome, alternative = _trim_to_word_limit(
         [
             draft.resolve_now.expected_outcome,
-            recommended.rollback if recommended else "No eligible action identified; monitor only.",
+            _alternative_text(recommended, assessments or []),
         ],
         _SUMMARY_BLOCK_WORD_LIMIT,
     )
@@ -621,15 +648,17 @@ def report_writer(state: InvestigationState) -> dict[str, object]:
     cited_order = _cited_evidence_order(root_cause, state.discriminator_scorecard)
 
     prompt = (
+        f"{_SYSTEM_PROMPT}\n\n---\n\n"
         "Write the prose sections of a story-first RCA report. The root cause, the "
         "recommended action, and every number are ALREADY decided by code -- you "
         "only write plain-English narrative:\n"
         "1. root_cause.headline: one sentence naming the root cause (no confidence "
         "number -- that is added separately).\n"
-        "2. root_cause.evidence_bullets: exactly 3 short bullets, each with numbers "
-        "and units, each citing 1+ evidence_ids from the list below (embed the exact "
-        "evidence_id string in `text` so it renders as a citation chip, AND list it "
-        "in `evidence_ids`) -- never invent an evidence_id.\n"
+        "2. root_cause.evidence_bullets: exactly 3 short bullets (see 'Choosing the 3 "
+        "evidence bullets' above), each with numbers and units, each citing 1+ "
+        "evidence_ids from the list below (embed the exact evidence_id string in "
+        "`text` so it renders as a citation chip, AND list it in `evidence_ids`) -- "
+        "never invent an evidence_id.\n"
         "3. resolve_now.expected_outcome: one short sentence on what the recommended "
         "action should achieve -- describe it factually, do not re-justify it.\n"
         "4. future_prevention.bullets: 3-4 short, GENERAL prevention bullets drawn "
@@ -647,7 +676,9 @@ def report_writer(state: InvestigationState) -> dict[str, object]:
     draft = invoke_structured_tracked(
         get_chat_model(), RCAReportDraft, prompt, "report_writer", usage
     )
-    summary = _build_summary(draft, root_cause, recommended, state.evidence)
+    summary = _build_summary(
+        draft, root_cause, recommended, state.evidence, state.action_assessments
+    )
 
     evidence_table = _evidence_table(state, cited_order)
     timeline = validate_timeline_entries(

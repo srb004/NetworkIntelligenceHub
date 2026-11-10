@@ -99,11 +99,16 @@ def _extract_event_time(evidence: Evidence, claim: str | None = None) -> datetim
         in `_EVENT_TIME_COLUMNS` (or has no qualifying column populated).
     """
     if evidence.tool_name == "compare_rings":
-        return evidence.time_window.start if evidence.time_window else None
+        # The comparison describes the state AT the end of its window (as_of); the
+        # window start (hours earlier) put it at a misleading 15:15 (fixed 10 Nov).
+        return evidence.time_window.end if evidence.time_window else None
     columns = _EVENT_TIME_COLUMNS.get(evidence.tool_name)
     if not columns:
         return None
-    if claim:
+    # Software footprint/state rows share one build string, so text-matching the
+    # claim picks an arbitrary row (it surfaced a 30 Sep pilot as "14 CSRs on the
+    # build"). The latest effective_from is when the stated footprint came to be.
+    if claim and evidence.tool_name not in {"get_sw_footprint", "get_sw_state"}:
         matched_row = _row_matching_text(evidence.rows, claim)
         if matched_row is not None:
             matched_time = _row_event_time(matched_row, columns)

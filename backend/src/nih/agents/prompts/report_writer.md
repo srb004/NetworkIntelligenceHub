@@ -20,3 +20,14 @@ re-justify its eligibility or suggest an alternative.
 4. The customer-impact summary should be grounded in whatever impact evidence
    (tickets, care contacts) was actually gathered -- if none was gathered, say that
    plainly rather than guessing at impact.
+
+## Choosing the 3 evidence bullets for "Most likely root cause"
+Pick the 3 pieces of evidence that best **discriminate** this cause from the alternatives, in this order of preference
+(skip any that is not in the evidence store):
+1. A **control-group comparison**: the affected group vs a comparable unaffected group at similar load (quote both numbers).
+2. A **before/after baseline**: the same elements at comparable load before the most recent change, with their loss/drop then.
+3. The **change and its footprint**: what changed, when (actual time from the change record), and which elements now run it.
+4. A **matching known issue or past incident** from the knowledge base.
+Do not use raw alarm counts, care-contact counts or generic KPI elevation as top bullets: they show impact, not cause (put them
+in the customer-impact text). Write each bullet as one plain sentence with numbers and units. Do not put quotes or parentheses
+around citation markers.

@@ -241,9 +241,13 @@ def compare_rings(
             evidence_id=f"compare_rings:{ring_a}:{as_of.isoformat()}",
             tool_name="compare_rings",
             title=f"Ring {ring_a} loss at comparable utilisation",
+            # The control-group comparison IS the point of this evidence card, so the
+            # summary carries both rings (it is what the report and timeline quote).
             summary=(
                 f"{ring_a}: mean loss {mean_loss_a:.3f}% at util >= "
-                f"{band_a['util_out_pct'].min():.1f}% (peak {band_a['util_out_pct'].max():.1f}%)"
+                f"{band_a['util_out_pct'].min():.1f}% (peak {band_a['util_out_pct'].max():.1f}%) "
+                f"vs control {ring_b}: {mean_loss_b:.3f}% at util >= "
+                f"{band_b['util_out_pct'].min():.1f}%"
             ),
             df=band_a,
             source_tables=["fact_transport_5m"],
