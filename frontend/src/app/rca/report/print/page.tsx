@@ -3,8 +3,8 @@
 /**
  * Print-optimised RCA report: a standalone page (no app shell/sidebar) opened
  * by ReportPanel's "Export PDF" button in a new tab. The button stashes
- * {report, evidence} in sessionStorage first (this route takes no props, and
- * `window.open` on the same origin clones sessionStorage into the new tab),
+ * {report, evidence} in localStorage first (this route takes no props, and
+ * localStorage is shared by every tab on this origin),
  * then this page reads it back, renders an A4-styled layout (`@media print`
  * in globals.css), and triggers `window.print()` -- "Export PDF" is really
  * "choose Save as PDF in the browser's print dialog": no new backend
@@ -33,8 +33,9 @@ export default function RcaReportPrintPage() {
 
   useEffect(() => {
     try {
-      const raw = sessionStorage.getItem(PRINT_REPORT_STORAGE_KEY);
-      // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing from sessionStorage
+      // Written by the report's "Export PDF" button (localStorage is shared across tabs).
+      const raw = localStorage.getItem(PRINT_REPORT_STORAGE_KEY);
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- syncing from localStorage
       setData(raw ? (JSON.parse(raw) as PrintReportPayload) : null);
     } catch {
       setData(null);
@@ -82,7 +83,8 @@ export default function RcaReportPrintPage() {
           <Logo className="mb-4 text-primary" />
           <h1 className="text-lg font-semibold text-foreground">Root Cause Analysis Report</h1>
           <p className="mt-1 break-words text-muted-foreground">
-            {report.incident_id ?? "No incident id"} · {report.root_cause.l3_failure_mode}
+            {report.root_cause.l1_domain} / {report.root_cause.l2_subdomain} —{" "}
+            {report.root_cause.l3_failure_mode}
           </p>
         </div>
         <div className="shrink-0 text-right text-muted-foreground">

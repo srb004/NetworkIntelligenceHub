@@ -34,12 +34,12 @@ Full leakage rules live in `nih.tools.asof`; see `docs/05_data_plan.md` for the 
 - **as_of rule:** `fact_transport_5m` — `ts_local <= as_of` (no arrival column).
 
 ### `compare_rings(ring_a, ring_b, as_of, window=None, util_band_pp=10.0)`
-- **Purpose:** the hero's control-group argument — mean loss on two rings restricted to each ring's
+- **Purpose:** the primary scenario's control-group argument — mean loss on two rings restricted to each ring's
   own high-utilisation band, so "same load, different loss" points at a router/software cause, not
   capacity. Always queries CSR-grain `fact_transport_5m`, never the traffic-weighted
   `fact_ring_transport_15m`.
 - **as_of rule:** same as `get_csr_transport`.
-- **Sample (real data, hero `as_of`):** R3 mean loss 2.93% at util ≥91.2% vs R4 mean loss 0.01% at
+- **Sample (real data, primary scenario `as_of`):** R3 mean loss 2.93% at util ≥91.2% vs R4 mean loss 0.01% at
   util ≥85.4% → R3 evidence `verdict="supports"`.
 
 ### `utilisation_history(node_ids, as_of, window)`
@@ -75,12 +75,12 @@ Full leakage rules live in `nih.tools.asof`; see `docs/05_data_plan.md` for the 
 ## changes.py — Change management & software state
 
 ### `get_sw_footprint(sw_build, as_of)`
-- **Purpose:** every CSR currently on `sw_build` — Q01, the hero's blast-radius check.
+- **Purpose:** every CSR currently on `sw_build` — Q01, the primary scenario's blast-radius check.
 - **as_of rule:** `inventory_sw_history` joined to `inventory_transport_nodes` (`node_type='CSR'`),
   `effective_from_local <= as_of AND (effective_to_local IS NULL OR effective_to_local > as_of)` —
   the portable reimplementation of `nih_gold.fn_csr_sw_asof`. Never selects
   `sw_build_end_of_period`.
-- **Sample (real data, hero `as_of`):** `"7.5.0"` → exactly 14 CSRs (`CSR-MKC021`-`032` +
+- **Sample (real data, primary scenario `as_of`):** `"7.5.0"` → exactly 14 CSRs (`CSR-MKC021`-`032` +
   `CSR-MKC009`/`010`).
 
 ### `get_sw_state(node_ids, as_of)`
@@ -95,7 +95,7 @@ Full leakage rules live in `nih.tools.asof`; see `docs/05_data_plan.md` for the 
 - **as_of rule:** `fact_changes` — `actual_start_local <= as_of OR (actual_start_local IS NULL AND
   planned_start_local <= as_of)`; a still-future `planned_start` excludes the row entirely (not shown
   as "planned"); `actual_end_local`/`status` masked if `actual_end_local > as_of`.
-- **Sample (real data, hero `as_of`, R3, 7-day lookback):** includes `CHG-1027-014`; excludes
+- **Sample (real data, primary scenario `as_of`, R3, 7-day lookback):** includes `CHG-1027-014`; excludes
   `CHG-1030-E01` (21:20 same night) and `CHG-1031-E02` (next day).
 
 ## topology.py — Topology & action preconditions
@@ -116,7 +116,7 @@ Full leakage rules live in `nih.tools.asof`; see `docs/05_data_plan.md` for the 
   serving CSR's backhaul utilisation, and any open transport alarm on that CSR.
 - **as_of rule:** PRB via `get_cell_kpis`' rule; backhaul via `get_csr_transport`'s rule; alarms via
   `get_active_alarms`'s rule.
-- **Sample:** hero-shaped fixture (same-ring neighbour at 95% PRB, 92% backhaul util, open transport
+- **Sample:** primary-scenario-shaped fixture (same-ring neighbour at 95% PRB, 92% backhaul util, open transport
   alarm) → `has_headroom=False`, `verdict="supports"` (i.e. supports rejecting steering).
 
 ## context.py — Events, weather, power
@@ -141,7 +141,7 @@ Full leakage rules live in `nih.tools.asof`; see `docs/05_data_plan.md` for the 
 
 ### `get_tickets(as_of, site_ids=None, ring_id=None, window=None)`
 - **Purpose:** trouble tickets visible at `as_of` — Q12 — with future resolution masked and work
-  notes trimmed to what was actually known by then. This is the tool the hero's "no KI-7712 leak
+  notes trimmed to what was actually known by then. This is the tool the primary scenario's "no KI-7712 leak
   before 00:40 on 31 Oct" check runs against.
 - **as_of rule:** `fact_tickets` — `created_ts_local <= as_of`; if resolved/closed after `as_of`,
   `status` → `"Open"`, `resolution_code`/`resolved_ts_*`/`closed_ts_*`/`parent_ticket_id` → `None`;
@@ -149,7 +149,7 @@ Full leakage rules live in `nih.tools.asof`; see `docs/05_data_plan.md` for the 
   lines inherit the previous line's calendar day; an explicit `"Mon DD HH:MM ..."` line both dates
   itself and updates the day for every later line) `<= as_of`, kept whole only if the ticket closed
   before `as_of`.
-- **Sample (real data, hero `as_of`, R3):** 19 tickets visible, none contain "7712" in title,
+- **Sample (real data, primary scenario `as_of`, R3):** 19 tickets visible, none contain "7712" in title,
   description, or trimmed work notes; at `as_of = 2026-10-31 04:00` the same ticket's notes include
   the vendor-TAC KI-7712 line.
 
@@ -177,7 +177,7 @@ dispatch table into `tools/asof.py`).
 - **as_of rule:** per-template, declared in the YAML (`cell_pm`, `transport_pm`, `alarms`, `tickets`,
   `changes`, `sw_history_h`, `weather_observed`, `care_contacts_event`, `dispatches_event`) — same
   underlying `asof.py` functions as every M3-A tool, never a new rule.
-- **Sample (real data, hero `as_of`):** `Q01` (`build="7.5.0"`) → 14 CSRs; `Q04` (compare R3 vs R4) →
+- **Sample (real data, primary scenario `as_of`):** `Q01` (`build="7.5.0"`) → 14 CSRs; `Q04` (compare R3 vs R4) →
   R3 loss ≫ R4; `Q13` (R3 ring members) → ≥12 R3 sites; `Q10` (`MKC021-AN` neighbours) → includes
   `MKC025-AN`/`MKC027-AN` with backhaul util; `Q02` (R3 recent changes) → `CHG-1027-014` present,
   `CHG-1030-E01`/`CHG-1031-E02` absent; `Q15` (17-Oct high-util rings) → max loss < 0.1%.
@@ -209,7 +209,7 @@ eligible is a deterministic, named, testable check — never an LLM's opinion.
 - **Sample (real data, RS-02, 30-Oct 21:15, steering `MKC021-AN`→`MKC025-AN`/`MKC027-AN`):** **not
   eligible** — PRB 96.56% (fail, threshold 70%), backhaul 104.36% (fail, threshold 60%), 3 open
   transport alarms (fail), blast radius 2/6 (pass); `info`: "shares ring: True, shares build: True".
-- **Sample (real data, hero `as_of`, 12 R3 CSRs):** `ACT-CSR-RB-01` eligible with a busy-hour warning
+- **Sample (real data, primary scenario `as_of`, 12 R3 CSRs):** `ACT-CSR-RB-01` eligible with a busy-hour warning
   (impact ongoing in the 17-23h window); `ACT-CSR-QOS-01` eligible (all build `7.5.0`).
 
 ### `rank_actions(root_cause_l3, targets, as_of, backend=None) -> list[ActionAssessment]`
@@ -251,7 +251,7 @@ Turns raw KPI drift into something worth investigating, before a root cause is k
   fault (e.g. an AMF pool overload) shows up as the *same* KPI symptom spread across most of the
   network, not a ring-local one — with any active CORE alarm (`alarms.get_core_alarms`) attached as
   `core_evidence`.
-- **Sample (real data):** hero 19:15 → 1 critical incident, ring `R3`, sites `MKC021/022/027/028`,
+- **Sample (real data):** primary scenario 19:15 → 1 critical incident, ring `R3`, sites `MKC021/022/027/028`,
   top symptoms `loss_pct`/`sess_drop_rate_pct`; 17-Oct 21:00 → R3/R4 correctly `informational`
   ("high PRB/queue-drops alone, no real-fault signal"); 9-Oct 09:00 → sleeping cell `MKC038-CL`
   (ring `R4`, site `MKC038`); 6-Oct 11:00 → critical, ring `R5`, sites `MKC048/049/050`; 13-Oct
@@ -277,7 +277,7 @@ pattern; both tools take an `index: KnowledgeIndex | None = None` instead of `ba
   `section_path`, `snippet`, `score`).
 - **as_of rule:** `nih.tools.asof.kb_doc_visible(doc_date, as_of)` — date-granularity (`doc_date`
   carries no time-of-day): a document is visible iff `doc_date <= as_of.date()`.
-- **Sample (real data, hero `as_of` = 2026-10-30 19:15):** `"packet loss and queue drops under heavy
+- **Sample (real data, primary scenario `as_of` = 2026-10-30 19:15):** `"packet loss and queue drops under heavy
   load after router upgrade to 7.5.0"` → rank 2 `KV-001 :: 5. Known issues > KI-7712`, rank 3 `KV-004
   :: Root cause`; the same query at `as_of = 2026-10-18` returns no `KV-001` chunk at all (published
   19 Oct). Labelled set (`backend/tests/data/kb_queries.yaml`): hit@1 = 5/6, hit@3 = 6/6, hit@5 = 6/6.

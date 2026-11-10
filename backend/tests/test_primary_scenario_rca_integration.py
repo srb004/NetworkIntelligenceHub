@@ -1,4 +1,4 @@
-"""Integration test: the hero (INC-1016) RCA run, real LLM + DuckDB backend.
+"""Integration test: the primary scenario (INC-1016) RCA run, real LLM + DuckDB backend.
 
 Where this sits in the flow:
     The M5-A task brief's acceptance bar: run the full graph once, end to
@@ -12,7 +12,7 @@ Key domain notes:
       already-exported local parquet data (`just export-parquet`). Skipped
       if that data or an LLM API key isn't available locally.
     - Never reads `qih_telecom_synthetic_v1/eval/` -- every assertion below
-      is copied from CLAUDE.md / the project-context skill's hero narrative,
+      is copied from CLAUDE.md / the project-context skill's primary scenario narrative,
       not from the answer key.
 """
 
@@ -35,8 +35,8 @@ pytestmark = pytest.mark.integration
 
 logger = logging.getLogger(__name__)
 
-HERO_AS_OF = datetime(2026, 10, 30, 19, 15)
-HERO_QUESTION = (
+PRIMARY_SCENARIO_AS_OF = datetime(2026, 10, 30, 19, 15)
+PRIMARY_SCENARIO_QUESTION = (
     "Riverside cluster is degrading during the concert. What is the root cause "
     "and what should we do?"
 )
@@ -47,7 +47,9 @@ def _skip_without_real_backend_and_llm() -> None:
     """Skip the whole module if local DuckDB data or an LLM key isn't configured."""
     settings = get_settings()
     if settings.data_backend != DataBackend.DUCKDB:
-        pytest.skip("hero RCA integration test expects NIH_DATA_BACKEND=duckdb (see task brief)")
+        pytest.skip(
+            "primary scenario RCA integration test expects NIH_DATA_BACKEND=duckdb (see task brief)"
+        )
     if settings.llm_api_key is None:
         pytest.skip("no LLM API key configured (NIH_LLM_API_KEY) -- cannot call a real model")
     try:
@@ -56,10 +58,10 @@ def _skip_without_real_backend_and_llm() -> None:
         pytest.skip(f"local parquet data not available -- run `just export-parquet` first: {exc}")
 
 
-def test_hero_rca_end_to_end() -> None:
-    """Run the hero investigation once and check it against documented ground truth."""
+def test_primary_scenario_rca_end_to_end() -> None:
+    """Run the primary scenario investigation once and check it against documented ground truth."""
     start = time.monotonic()
-    result = run_investigation(HERO_QUESTION, HERO_AS_OF)
+    result = run_investigation(PRIMARY_SCENARIO_QUESTION, PRIMARY_SCENARIO_AS_OF)
     duration_s = time.monotonic() - start
 
     assert result.report is not None
@@ -109,7 +111,7 @@ def test_hero_rca_end_to_end() -> None:
     for dismissed in report.red_herrings:
         assert dismissed.dismissed_reason
 
-    # The hero scenario's active external factors (a weather watch and an
+    # The primary scenario scenario's active external factors (a weather watch and an
     # unrelated site's power event) and the high-PRB/capacity-looking signal
     # must each be examined and explicitly dismissed, not silently skipped --
     # at least 2 of the 3 generic categories, since a real LLM's exact phrasing
@@ -153,6 +155,6 @@ def test_hero_rca_end_to_end() -> None:
         assert any(e.node == agent_name and e.kind == "tool_call" for e in result.trace)
 
     logger.info(
-        "hero RCA integration run complete",
+        "primary scenario RCA integration run complete",
         extra={"duration_s": round(duration_s, 1), "trace_event_count": len(result.trace)},
     )

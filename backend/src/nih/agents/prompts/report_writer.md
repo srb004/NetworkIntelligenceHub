@@ -31,3 +31,5 @@ Pick the 3 pieces of evidence that best **discriminate** this cause from the alt
 Do not use raw alarm counts, care-contact counts or generic KPI elevation as top bullets: they show impact, not cause (put them
 in the customer-impact text). Write each bullet as one plain sentence with numbers and units. Do not put quotes or parentheses
 around citation markers.
+Keep each evidence bullet to 22 words or fewer, in plain English: never use raw column or field names (write "session drop
+rate", not "sess_drop_rate_pct"; "30 Oct 19:15", not "2026-10-30T19:15:00").

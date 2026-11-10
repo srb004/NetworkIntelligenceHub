@@ -14,7 +14,7 @@ Run these in order, from the repo root unless noted:
    set) and `NIH_POWERBI_EMBED_URL` — never print or paste the file's contents anywhere.
 3. `just export-parquet` — refresh the DuckDB offline fallback from live Databricks data (needed if
    `NIH_DATA_BACKEND=duckdb` is used for demo-safety, and by `just save-demo-runs`/`just eval`).
-4. `just build-kb` — refresh the knowledge-vault RAG index (KI-7712/KV-004 retrieval for the hero
+4. `just build-kb` — refresh the knowledge-vault RAG index (KI-7712/KV-004 retrieval for the primary scenario
    query depends on this being current).
 5. `just save-demo-runs` — regenerate the 3 canonical saved runs (`concert-night`,
    `steering-decision`, `early-warning`) under `backend/data/runs/`. Safe to re-run; overwrites.
@@ -54,15 +54,16 @@ hours."*
 (`compare_rings`), the `CHG-1027-014` change card, and the `KV-001`/`KV-004` knowledge cards.
 *"Evidence-backed, cited reasoning."*
 
-**5. Red herrings dismissed** — "Ruled out" tab. Point out the inline `[E#]` citation chips in the
-dismissed-reason text (thunderstorm watch, MKC044 mains failure, high PRB) — click one to jump to
-its matching Evidence card. *"It doesn't jump to conclusions."*
+**5. Ruled-out alternatives dismissed** — Appendix tab → "Ruled-out alternatives" section. Point out
+the inline `[E#]` citation chips in the dismissed-reason text (thunderstorm watch, MKC044 mains
+failure, high PRB) — click one to jump to its matching Evidence card. *"It doesn't jump to
+conclusions."*
 
 **6. Action arbitration** — Actions tab. Show `ACT-STEER-01` rejected with its failed
 preconditions (targets share the defective ring), and `ACT-CSR-QOS-01`/`ACT-CSR-RB-01`
 recommended with "transport engineer sign-off" required. Demonstrate the Approve/Reject buttons
 (note: local UI state only, no backend write-back — matches the documented M6/M7 scope). *"Safe,
-human-in-the-loop autonomy."* **Wow moment**: the arbiter rejecting the "obvious" steering fix.
+human-in-the-loop autonomy."* **Key outcome**: the arbiter rejecting the "obvious" steering fix.
 
 **7. Catch it early (optional)** — move the clock to **"28 Oct 21:30 — Early warning"** and select
 **"Early Warning — Care Reports, 28 Oct"** from the saved-run dropdown, Play. *"Proactive, not
@@ -94,7 +95,7 @@ correctly too; show the metrics slide if time allows. *"It generalises across fa
 | Hook | 0:30 |
 | 1–2 Overview + BI | 0:45 |
 | 3–4 Root Cause AI + Evidence | 1:30 |
-| 5–6 Red herrings + Action arbitration | 1:15 |
+| 5–6 Ruled-out alternatives + Action arbitration | 1:15 |
 | 7 Catch it early (optional, cut first if short on time) | 0:30 |
 | 8 Ask the Network | 0:45 |
 | 9 Close | 0:15 |

@@ -12,7 +12,7 @@ What it does:
     previously saved run's trace with realistic inter-event timing -- no LLM
     call, safe for a live demo. `POST /api/rca/save` writes the last
     completed `/stream` run to `data/runs/<name>.json` under a short,
-    memorable name (e.g. "hero").
+    memorable name (e.g. "concert-night").
 
 Key domain notes:
     - `stream_investigation`/`run_investigation` (nih.agents.graph) only
@@ -231,7 +231,7 @@ async def replay_cached_rca(name: str) -> EventSourceResponse:
     """Replay a saved run's trace with realistic inter-event timing (no LLM call).
 
     Args:
-        name: The saved run's name, e.g. "hero" (file `data/runs/<name>.json`).
+        name: The saved run's name, e.g. "concert-night" (file `data/runs/<name>.json`).
 
     Returns:
         The same SSE event shape as `POST /api/rca/stream`.
@@ -263,7 +263,7 @@ async def save_last_rca_run(payload: RCASaveRequest) -> RCASaveResponse:
     """Save the last completed `/stream` run under a short, memorable name.
 
     Args:
-        payload: The name to save under, e.g. "hero".
+        payload: The name to save under, e.g. "concert-night".
 
     Returns:
         Where the run was saved.

@@ -98,7 +98,7 @@ def get_sw_footprint(
     """Every CSR currently running `sw_build` as of `as_of`.
 
     Answers "which other routers run this build?" (Q01) -- used to establish
-    the hero's blast radius (12 Riverside East CSRs + 2 Northgate pilots on
+    the primary scenario's blast radius (12 Riverside East CSRs + 2 Northgate pilots on
     7.5.0).
 
     Args:
@@ -218,7 +218,7 @@ def get_recent_changes(
 ) -> ToolResult:
     """Changes started (or planned) on these sites/rings in the lookback window.
 
-    Reproduces the hero exclusion exactly: a change whose planned start is
+    Reproduces the primary scenario exclusion exactly: a change whose planned start is
     still in the future relative to `as_of` is excluded entirely, not shown
     as "planned" -- see `nih.tools.asof.changes_filter`.
 

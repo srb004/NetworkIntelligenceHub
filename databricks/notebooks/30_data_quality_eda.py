@@ -5,7 +5,7 @@
 # MAGIC **Purpose:** The final task in `nih_transform`. Three things, in order:
 # MAGIC a hard data-quality gate over `nih_silver`/`nih_gold` (fails the job on
 # MAGIC a hard failure), exploratory analysis of the gold layer, and a
-# MAGIC hero-incident sanity check against the eval answer key.
+# MAGIC primary-scenario incident sanity check against the eval answer key.
 # MAGIC
 # MAGIC **This notebook is the one place in the whole project allowed to read**
 # MAGIC **`nih_eval`**, per `docs/05_data_plan.md`'s explicit carve-out for the
@@ -206,7 +206,7 @@ for schema, table, ts_col in future_checks:
 
 # Check 1f - Gold KPI ranges. True percentage KPIs must fall within [0, 100].
 # util_out_pct gets an explicit, wider [0, 110] bound instead of the plain
-# [0, 100] -- egress micro-bursts (KI-7712, the hero incident's root cause)
+# [0, 100] -- egress micro-bursts (KI-7712, the primary scenario incident's root cause)
 # legitimately push utilisation above the shaped-rate denominator; confirmed
 # directly against the data (9 rows, max 104.36%). This is real signal, not a
 # data-quality defect, so the check validates the realistic ceiling rather
@@ -390,7 +390,7 @@ display(alarm_volume_by_type)
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC ## Section 3 -- Hero sanity (CHG-1027-014 / Riverside East, R3 vs R4)
+# MAGIC ## Section 3 -- Primary scenario sanity (CHG-1027-014 / Riverside East, R3 vs R4)
 
 # COMMAND ----------
 
@@ -470,7 +470,7 @@ footprint = spark.sql(
 display(footprint)
 footprint_count = footprint.count()
 record(
-    "hero:fn_csr_sw_asof_7.5.0_footprint",
+    "primary_scenario:fn_csr_sw_asof_7.5.0_footprint",
     footprint_count == 14,
     f"expected 14 CSRs on 7.5.0 as of 2026-10-30 19:15, found {footprint_count}",
 )

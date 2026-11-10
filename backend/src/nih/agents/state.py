@@ -271,7 +271,7 @@ class ReportAppendix(BaseModel):
 
     `ruled_out` mirrors `RCAReport.red_herrings` (kept as a top-level field too,
     unchanged, since `tests/eval/run_eval.py` and
-    `backend/tests/test_hero_rca_integration.py` already read
+    `backend/tests/test_primary_scenario_rca_integration.py` already read
     `report.red_herrings` directly -- this is the same list, reachable from
     both places, not a rename).
     """

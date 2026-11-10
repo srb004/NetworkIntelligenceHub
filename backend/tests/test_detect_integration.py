@@ -33,7 +33,9 @@ def databricks_backend() -> DatabricksBackend:
     backend.close()
 
 
-def test_hero_incident_clustered_on_r3_venue_sites(databricks_backend: DataBackend) -> None:
+def test_primary_scenario_incident_clustered_on_r3_venue_sites(
+    databricks_backend: DataBackend,
+) -> None:
     """19:15 on 30 Oct: a critical candidate incident on R3, covering the venue sites."""
     as_of = datetime(2026, 10, 30, 19, 15)
 

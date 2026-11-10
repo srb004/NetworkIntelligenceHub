@@ -229,7 +229,7 @@ Conventions used throughout: every time column comes as a `_local`/`_utc` pair (
 - **⚠️ Traffic-weighted — dilutes single-CSR faults.** `loss_pct` is a ring-wide average weighted
   by every link's traffic, so one CSR with a severe fault (e.g. ~4% loss) sitting on a ring with
   4-5 other healthy CSRs shows up here as a much smaller ring-level number (confirmed: 30 Oct
-  hero evening ring-level `loss_pct` averages ~0.42%, while the single affected venue-proximate
+  primary scenario evening ring-level `loss_pct` averages ~0.42%, while the single affected venue-proximate
   R3 CSR peaks near 4% at 5-min grain — see `30_data_quality_eda.py`'s per-CSR venue-proximate
   check). **Agents and tools needing fault evidence for a specific CSR must query
   `fact_transport_5m` (or `fact_cell_kpi_15m`/`fact_site_kpi_15m`) at the link/site grain, never

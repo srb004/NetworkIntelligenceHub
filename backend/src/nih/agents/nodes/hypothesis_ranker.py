@@ -1,4 +1,4 @@
-"""Hypothesis ranker ("evidence judge") node: rank root-cause candidates, dismiss red herrings.
+"""Hypothesis ranker ("evidence judge") node: rank root-cause candidates, rule out alternatives.
 
 Where this sits in the flow:
     nih.agents.nodes.{ran_agent,...,knowledge_agent} (fan-in) -> [this node]
@@ -6,8 +6,8 @@ Where this sits in the flow:
 
 Role:
     Merge every specialist's cited `Finding`s into one or more ranked
-    `Hypothesis` candidates, explicitly testing and dismissing plausible
-    alternatives (red herrings) with a stated reason. To stabilize this
+    `Hypothesis` candidates, explicitly testing and ruling out plausible
+    alternatives with a stated reason. To stabilize this
     judgment call (M5-B), the ranker is run `RANKER_SELF_CONSISTENCY_K` times
     in parallel and the majority-voted L3 wins, tie-broken by a deterministic
     discriminator scorecard computed from the evidence itself; every
@@ -171,9 +171,9 @@ def _build_prompt(state: InvestigationState, scorecard: list[DiscriminatorResult
         "findings that contradict them -- produce one dismissed-alternative entry for "
         "every external factor (weather, power, high-PRB-alone) a specialist reported "
         "evidence on, even if that specialist's own finding was merely neutral, not "
-        "contradicting -- your job is to make the dismissal explicit and cited. Red "
-        "herrings matter as much as the winning hypothesis, and the action arbiter will "
-        "still check what action each dismissed alternative would have implied. Every "
+        "contradicting -- your job is to make the dismissal explicit and cited. Ruled-out "
+        "alternatives matter as much as the winning hypothesis, and the action arbiter "
+        "will still check what action each dismissed alternative would have implied. Every "
         "evidence_id you cite MUST appear in the findings below -- never invent one.\n\n"
         "A deterministic discriminator checklist is given below for reference -- it is "
         "computed from the same evidence you have, not an answer key. Your reasoning "

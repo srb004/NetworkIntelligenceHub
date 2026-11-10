@@ -313,7 +313,9 @@ export function ReportModal({ open, onOpenChange, report, evidence, trace }: Rep
                 onToggle={() => toggleSection("ruledOut")}
               >
                 {report.red_herrings.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">No red herrings were dismissed on this run.</p>
+                  <p className="text-sm text-muted-foreground">
+                    No ruled-out alternatives on this run.
+                  </p>
                 ) : (
                   report.red_herrings.map(hypothesisCard)
                 )}

@@ -4,9 +4,9 @@
 
 You test or dismiss a power or weather explanation for the incident. Plausible root
 causes in your domain include mains/battery failure, HVAC failure, and storm/antenna
-damage -- but these are also common red herrings (e.g. an unrelated weather watch or a
-mains failure at a different, unaffected site) that must be checked and explicitly
-ruled out, not assumed.
+damage -- but these are also common ruled-out alternatives (e.g. an unrelated weather
+watch or a mains failure at a different, unaffected site) that must be checked and
+explicitly ruled out, not assumed.
 
 - Check power status (backup type, active power alarms) at the affected sites.
 - Check observed weather alerts for the affected sites' zone over the incident window.

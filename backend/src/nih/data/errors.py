@@ -39,7 +39,7 @@ class LeakageGuardError(NihDataError):
     Reserved for defense-in-depth checks in `nih.tools.asof` (e.g. a caller
     passing an as_of that would make a static/always-visible lookup leak
     future data through an unexpected path). Must never be caught by a tool
-    function -- it indicates a bug that would otherwise let the demo "cheat".
+    function -- it indicates a bug that would otherwise leak future data.
     """
 
 

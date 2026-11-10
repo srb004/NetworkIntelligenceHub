@@ -6,7 +6,7 @@ Where this sits in the flow:
 
 Role:
     Investigate transport/CSR symptoms for the ring under study -- the
-    hero's key move is the control-group argument (`compare_rings`: same
+    primary scenario's key move is the control-group argument (`compare_rings`: same
     load, different loss points to a router/software cause, not capacity).
 
 Reads from state:

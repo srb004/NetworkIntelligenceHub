@@ -12,7 +12,7 @@ resources:
         cleans nih_bronze into nih_silver (inventory, PM + gaps, ops,
         context), builds nih_gold (dimensions, facts, the
         mart_network_health_15m wide mart), then runs the data-quality gate
-        and EDA/hero-sanity notebook. See databricks/README.md.
+        and EDA/primary-scenario-sanity notebook. See databricks/README.md.
       parameters:
         - name: catalog
           default: ${var.catalog}

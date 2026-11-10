@@ -24,6 +24,16 @@ function confidenceVariant(confidence: number): "success" | "warning" | "destruc
   return "destructive";
 }
 
+/** A plain, client-friendly download filename -- never the internal CAND-... incident id. */
+function reportFilename(report: RCAReport): string {
+  const slug = report.root_cause.l3_failure_mode
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/(^-|-$)/g, "");
+  const date = report.appendix.run_metadata.as_of.slice(0, 10);
+  return `rca-report-${slug}-${date}.md`;
+}
+
 function downloadMarkdown(filename: string, content: string) {
   const blob = new Blob([content], { type: "text/markdown" });
   const url = URL.createObjectURL(blob);
@@ -37,7 +47,9 @@ function downloadMarkdown(filename: string, content: string) {
 /** Stash {report, evidence} for the print route (a separate page, no props) and open it. */
 function openPrintReport(report: RCAReport, evidence: Record<string, Evidence>) {
   try {
-    sessionStorage.setItem(PRINT_REPORT_STORAGE_KEY, JSON.stringify({ report, evidence }));
+    // localStorage, not sessionStorage: a tab opened with "noopener" starts with an
+    // EMPTY sessionStorage, so the print page found no report (bug seen 10 Nov).
+    localStorage.setItem(PRINT_REPORT_STORAGE_KEY, JSON.stringify({ report, evidence }));
   } catch {
     // Private-browsing/storage-disabled: the print page shows its own empty state.
   }
@@ -111,7 +123,7 @@ export function ReportPanel({ report, evidence, trace }: ReportPanelProps) {
                     type="button"
                     className="w-full px-3 py-1.5 text-left text-xs text-popover-foreground hover:bg-muted"
                     onClick={() => {
-                      downloadMarkdown(`${report.incident_id ?? "rca"}.md`, report.markdown);
+                      downloadMarkdown(reportFilename(report), report.markdown);
                       setExportMenuOpen(false);
                     }}
                   >

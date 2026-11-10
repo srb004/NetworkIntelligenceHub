@@ -9,19 +9,19 @@
 #
 # Source: prompts/M4_knowledge_rag.md "Tests" section.
 
-- name: hero_query_ki7712_top3
+- name: primary_scenario_query_ki7712_top3
   query: "packet loss and queue drops under heavy load after router upgrade to 7.5.0"
   as_of: "2026-10-30T19:15:00"
   expect_doc_id: "KV-001"
   within_top_k: 3
 
-- name: hero_query_kv004_top5
+- name: primary_scenario_query_kv004_top5
   query: "packet loss and queue drops under heavy load after router upgrade to 7.5.0"
   as_of: "2026-10-30T19:15:00"
   expect_doc_id: "KV-004"
   within_top_k: 5
 
-- name: hero_query_time_safety_kv001_hidden
+- name: primary_scenario_query_time_safety_kv001_hidden
   query: "packet loss and queue drops under heavy load after router upgrade to 7.5.0"
   as_of: "2026-10-18T19:15:00"
   expect_doc_id: "KV-001"

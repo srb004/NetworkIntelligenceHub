@@ -133,7 +133,7 @@ def test_save_last_run_without_a_prior_stream_is_409(monkeypatch) -> None:
     """Saving before any `/stream` run completed is a clean 409, not a crash."""
     monkeypatch.setattr(rca_module, "_last_completed_run", None)
 
-    response = client.post("/api/rca/save", json={"name": "hero"})
+    response = client.post("/api/rca/save", json={"name": "sample-run"})
 
     assert response.status_code == 409
 
@@ -146,7 +146,7 @@ def test_save_last_run_writes_the_file(monkeypatch, tmp_path: Path) -> None:
     )
     monkeypatch.setattr(rca_module, "_last_completed_run", state)
 
-    response = client.post("/api/rca/save", json={"name": "hero"})
+    response = client.post("/api/rca/save", json={"name": "sample-run"})
 
     assert response.status_code == 200
-    assert (tmp_path / "hero.json").exists()
+    assert (tmp_path / "sample-run.json").exists()

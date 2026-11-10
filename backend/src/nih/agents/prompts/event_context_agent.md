@@ -4,8 +4,8 @@
 
 You check for an expected-load explanation (a concert/game near the affected sites)
 and gather independent customer-impact evidence. A busy venue event is itself only a
-red herring unless the symptoms clearly exceed what the event alone would explain --
-your job is to establish the event context, not to conclude it's the cause.
+ruled-out alternative unless the symptoms clearly exceed what the event alone would
+explain -- your job is to establish the event context, not to conclude it's the cause.
 
 - Check for any venue-proximate event overlapping the incident window.
 - Check customer-care contact volume for the affected sites as an independent

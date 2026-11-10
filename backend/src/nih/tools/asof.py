@@ -136,7 +136,7 @@ def tickets_filter(as_of_local: datetime) -> AsOfFilter:
 def changes_filter(as_of_local: datetime) -> AsOfFilter:
     """A change is visible once it started, or once it was merely planned.
 
-    Reproduces the hero exclusion exactly: a change whose `planned_start` is
+    Reproduces the primary scenario exclusion exactly: a change whose `planned_start` is
     still in the future (e.g. CHG-1030-E01 at 21:20, relative to a 19:15
     as_of) is excluded entirely, not shown as "planned".
     """
@@ -441,7 +441,7 @@ def kb_doc_visible(doc_date: date, as_of_local: datetime) -> bool:
     `_doc_index.csv`'s `doc_date` carries no time-of-day, so this compares at
     date granularity: a document dated on or before `as_of`'s calendar date is
     visible, regardless of what time of day `as_of` is. This is the rule that
-    makes KV-001 (`doc_date = 2026-10-19`) visible at the hero `as_of`
+    makes KV-001 (`doc_date = 2026-10-19`) visible at the primary scenario `as_of`
     (30 Oct 19:15) but hidden at the time-safety test's `as_of` of any time on
     18 Oct, since `2026-10-19 > 2026-10-18` either way.
 

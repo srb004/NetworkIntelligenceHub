@@ -1,7 +1,7 @@
 """Tests for nih.tools.impact (fixture-driven, DuckDB in-memory).
 
 Where this sits in the flow:
-    End-to-end tool-level test for the hero's central safety check:
+    End-to-end tool-level test for the primary scenario's central safety check:
     `get_tickets` must mask future resolution and trim work notes so the
     KI-7712 line never leaks before it actually happened. Also covers
     `get_care_contacts`/`get_dispatches`.
@@ -17,7 +17,7 @@ import pytest
 from nih.data.duckdb_backend import DuckDBBackend
 from nih.tools.impact import get_care_contacts, get_dispatches, get_tickets, list_incident_history
 
-_HERO_NOTES = (
+_PRIMARY_SCENARIO_NOTES = (
     "19:44 MKC044 on battery - tracking separately.\n"
     "23:30 load easing post-event. Leaving open for RCA.\n"
     "Oct 31 00:40 vendor TAC: symptoms match KI-7712, CSR-OS 7.5.0.\n"
@@ -35,7 +35,7 @@ def _ticket_row(**overrides: object) -> dict[str, object]:
         "title": "Session drops near venue",
         "description": "Drops rising around the arena",
         "category_reported": "Capacity",
-        "work_notes": _HERO_NOTES,
+        "work_notes": _PRIMARY_SCENARIO_NOTES,
         "site_id": "MKC021",
         "ne_id": None,
         "assigned_group": "noc-tier2",
@@ -51,8 +51,9 @@ def _ticket_row(**overrides: object) -> dict[str, object]:
     return base
 
 
-def test_get_tickets_masks_status_and_trims_notes_at_hero_as_of() -> None:
-    """No visible field of the ticket may contain the KI-7712 match at the hero as_of."""
+def test_get_tickets_masks_status_and_trims_notes_at_primary_scenario_as_of() -> None:
+    """No visible field of the ticket may contain the KI-7712 match at the primary
+    scenario as_of."""
     backend = DuckDBBackend.from_dataframes({"fact_tickets": pd.DataFrame([_ticket_row()])})
 
     result = get_tickets(datetime(2026, 10, 30, 19, 15), site_ids=["MKC021"], backend=backend)

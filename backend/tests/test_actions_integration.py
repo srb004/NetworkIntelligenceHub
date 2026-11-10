@@ -20,7 +20,7 @@ from nih.tools.actions import ActionTargets, check_action
 
 pytestmark = pytest.mark.integration
 
-HERO_AS_OF = datetime(2026, 10, 30, 19, 15)
+PRIMARY_SCENARIO_AS_OF = datetime(2026, 10, 30, 19, 15)
 R3_CSRS = [f"CSR-MKC0{n}" for n in range(21, 33)]
 
 
@@ -53,22 +53,29 @@ def test_rs02_steering_not_eligible_with_ring_build_info(databricks_backend: Dat
     assert any("shares ring: True" in note and "shares build: True" in note for note in result.info)
 
 
-def test_hero_csr_rb_01_eligible_with_peak_hour_warning(databricks_backend: DataBackend) -> None:
-    """At the hero as_of, rolling back the 12 R3 CSRs is eligible, with a peak-hour warning."""
+def test_primary_scenario_csr_rb_01_eligible_with_peak_hour_warning(
+    databricks_backend: DataBackend,
+) -> None:
+    """At the primary scenario as_of, rolling back the 12 R3 CSRs is eligible, with a
+    peak-hour warning."""
     targets = ActionTargets(node_ids=R3_CSRS)
 
-    result = check_action("ACT-CSR-RB-01", targets, HERO_AS_OF, backend=databricks_backend)
+    result = check_action(
+        "ACT-CSR-RB-01", targets, PRIMARY_SCENARIO_AS_OF, backend=databricks_backend
+    )
 
     assert result.eligible is True
     assert result.approval_required == "Transport engineer sign-off + emergency CAB"
     assert any("busy hour" in w for w in result.warnings)
 
 
-def test_hero_csr_qos_01_eligible(databricks_backend: DataBackend) -> None:
-    """At the hero as_of, the vendor workaround is eligible (all R3 CSRs on 7.5.0)."""
+def test_primary_scenario_csr_qos_01_eligible(databricks_backend: DataBackend) -> None:
+    """At the primary scenario as_of, the vendor workaround is eligible (all R3 CSRs on 7.5.0)."""
     targets = ActionTargets(node_ids=R3_CSRS)
 
-    result = check_action("ACT-CSR-QOS-01", targets, HERO_AS_OF, backend=databricks_backend)
+    result = check_action(
+        "ACT-CSR-QOS-01", targets, PRIMARY_SCENARIO_AS_OF, backend=databricks_backend
+    )
 
     assert result.eligible is True
 

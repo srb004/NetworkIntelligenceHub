@@ -3,7 +3,7 @@
 Where this sits in the flow:
     End-to-end tool-level tests for the portable `fn_csr_sw_asof`
     reimplementation (`get_sw_footprint`/`get_sw_state`) and
-    `get_recent_changes`'s hero inclusion/exclusion behaviour.
+    `get_recent_changes`'s primary scenario inclusion/exclusion behaviour.
 """
 
 from __future__ import annotations
@@ -92,7 +92,7 @@ def test_get_sw_footprint_excludes_never_leaks_end_of_period_column() -> None:
 
 
 def test_get_sw_state_single_node_lookup_both_directions() -> None:
-    """Rollout visible at the hero as_of; rollback visible after the fact."""
+    """Rollout visible at the primary scenario as_of; rollback visible after the fact."""
     backend = _backend()
 
     before = get_sw_state(["CSR-MKC021"], datetime(2026, 10, 30, 19, 15), backend=backend)
@@ -147,7 +147,7 @@ _CHANGES = pd.DataFrame(
 
 
 def test_get_recent_changes_includes_started_excludes_future_planned() -> None:
-    """Reproduces the hero rule: CHG-1027-014 included, CHG-1030-E01 excluded."""
+    """Reproduces the primary scenario rule: CHG-1027-014 included, CHG-1030-E01 excluded."""
     backend = DuckDBBackend.from_dataframes({"fact_changes": _CHANGES})
 
     result = get_recent_changes(

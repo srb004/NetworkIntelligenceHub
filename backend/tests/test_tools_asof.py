@@ -164,7 +164,7 @@ def test_ticket_already_resolved_before_as_of_shows_real_status() -> None:
     assert masked.iloc[0]["resolution_code"] == "Software defect"
 
 
-_HERO_NOTES = (
+_PRIMARY_SCENARIO_NOTES = (
     "19:44 MKC044 on battery - tracking separately.\n"
     "20:15 RF opt on bridge, recommends steering.\n"
     "23:30 load easing post-event. Leaving open for RCA.\n"
@@ -178,7 +178,9 @@ def test_work_notes_trimmed_to_as_of_reconstructed_timestamp() -> None:
     created = datetime(2026, 10, 30, 18, 0)
     as_of = datetime(2026, 10, 30, 19, 15)
 
-    trimmed = asof.trim_work_notes(_HERO_NOTES, created, as_of, closed_before_as_of=False)
+    trimmed = asof.trim_work_notes(
+        _PRIMARY_SCENARIO_NOTES, created, as_of, closed_before_as_of=False
+    )
 
     assert trimmed == ""
     assert "KI-7712" not in (trimmed or "")
@@ -189,7 +191,9 @@ def test_work_notes_include_same_day_lines_up_to_as_of() -> None:
     created = datetime(2026, 10, 30, 18, 0)
     as_of = datetime(2026, 10, 30, 20, 30)
 
-    trimmed = asof.trim_work_notes(_HERO_NOTES, created, as_of, closed_before_as_of=False)
+    trimmed = asof.trim_work_notes(
+        _PRIMARY_SCENARIO_NOTES, created, as_of, closed_before_as_of=False
+    )
 
     assert "19:44" in (trimmed or "")
     assert "20:15" in (trimmed or "")
@@ -202,9 +206,11 @@ def test_work_notes_kept_fully_when_closed_before_as_of() -> None:
     created = datetime(2026, 10, 30, 18, 0)
     as_of = datetime(2026, 10, 31, 13, 0)
 
-    trimmed = asof.trim_work_notes(_HERO_NOTES, created, as_of, closed_before_as_of=True)
+    trimmed = asof.trim_work_notes(
+        _PRIMARY_SCENARIO_NOTES, created, as_of, closed_before_as_of=True
+    )
 
-    assert trimmed == _HERO_NOTES
+    assert trimmed == _PRIMARY_SCENARIO_NOTES
 
 
 def test_work_notes_visible_after_rollback_at_later_as_of() -> None:
@@ -212,7 +218,9 @@ def test_work_notes_visible_after_rollback_at_later_as_of() -> None:
     created = datetime(2026, 10, 30, 18, 0)
     as_of = datetime(2026, 10, 31, 4, 0)
 
-    trimmed = asof.trim_work_notes(_HERO_NOTES, created, as_of, closed_before_as_of=False)
+    trimmed = asof.trim_work_notes(
+        _PRIMARY_SCENARIO_NOTES, created, as_of, closed_before_as_of=False
+    )
 
     assert "KI-7712" in (trimmed or "")
 
@@ -309,8 +317,10 @@ def test_sw_state_flips_forward_and_rollback_both_directions(tmp_duckdb_frame) -
         ]
     )
 
-    at_hero = tmp_duckdb_frame(df, asof.sw_history_filter(datetime(2026, 10, 30, 19, 15)))
-    assert at_hero["sw_build"].tolist() == ["7.5.0"]
+    at_primary_scenario = tmp_duckdb_frame(
+        df, asof.sw_history_filter(datetime(2026, 10, 30, 19, 15))
+    )
+    assert at_primary_scenario["sw_build"].tolist() == ["7.5.0"]
 
     after_rollback = tmp_duckdb_frame(df, asof.sw_history_filter(datetime(2026, 10, 31, 4, 0)))
     assert after_rollback["sw_build"].tolist() == ["7.4.2"]
@@ -401,8 +411,8 @@ def test_event_time_filter_rejects_non_allowlisted_column() -> None:
 # --- Knowledge vault (M4): date-granularity doc_date visibility ---------------
 
 
-def test_kb_doc_visible_at_the_hero_as_of() -> None:
-    """KV-001 (doc_date 2026-10-19) is visible at the hero as_of (30 Oct 19:15)."""
+def test_kb_doc_visible_at_the_primary_scenario_as_of() -> None:
+    """KV-001 (doc_date 2026-10-19) is visible at the primary scenario as_of (30 Oct 19:15)."""
     assert asof.kb_doc_visible(date(2026, 10, 19), datetime(2026, 10, 30, 19, 15))
 
 

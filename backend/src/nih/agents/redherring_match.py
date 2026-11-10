@@ -3,7 +3,7 @@
 Where this sits in the flow:
     hypothesis_ranker's dismissed-alternative text / report_writer's
     red_herrings section -> [this module] <- tests/eval/run_eval.py and
-    backend/tests/test_hero_rca_integration.py (both score red-herring
+    backend/tests/test_primary_scenario_rca_integration.py (both score red-herring
     coverage against the same categories, so the matching logic lives once).
 
 What it does:

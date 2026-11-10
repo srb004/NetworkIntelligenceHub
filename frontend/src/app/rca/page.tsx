@@ -1,8 +1,9 @@
 "use client";
 
 /**
- * Root Cause AI (the hero page): a slim collapsible left rail (Investigate +
- * live agent trace) and the final report taking the remaining width.
+ * Root Cause AI (the primary investigation page): a slim collapsible left
+ * rail (Investigate + live agent trace) and the final report taking the
+ * remaining width.
  *
  * Data source: POST /api/rca/stream (live) / GET /api/rca/cached/{name} (replay),
  * both via src/hooks/use-rca-stream.ts (SSE). `incident_id`/`question`/
@@ -53,7 +54,7 @@ function RootCauseAiContent() {
   const { names: savedRunNames, isLoading: isLoadingSavedRuns, refresh: refreshSavedRuns } =
     useCachedRcaRuns();
   const [selectedRunName, setSelectedRunName] = useState("");
-  const [saveName, setSaveName] = useState(selectedMoment?.key ?? "hero");
+  const [saveName, setSaveName] = useState(selectedMoment?.key ?? "investigation");
   const [saveState, setSaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
 
   const [railCollapsed, setRailCollapsed] = useState(false);

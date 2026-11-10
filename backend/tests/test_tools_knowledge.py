@@ -57,7 +57,7 @@ def _fake_index() -> KnowledgeIndex:
     return KnowledgeIndex(chunks=chunks, embedder=None)
 
 
-def test_search_knowledge_returns_ki_7712_hit_for_the_hero_query() -> None:
+def test_search_knowledge_returns_ki_7712_hit_for_the_primary_scenario_query() -> None:
     result = search_knowledge(
         "packet loss and queue drops under heavy load after router upgrade to 7.5.0",
         as_of=datetime(2026, 10, 30, 19, 15),

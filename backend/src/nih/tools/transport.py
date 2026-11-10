@@ -15,7 +15,7 @@ Key domain notes:
       never `fact_ring_transport_15m` -- the ring-level mart is
       traffic-weighted across every link on the ring and is explicitly
       documented (docs/data_dictionary_gold.md) as diluting a single CSR's
-      fault severity to near-invisible (hero case: ~0.42% ring-level vs
+      fault severity to near-invisible (primary scenario case: ~0.42% ring-level vs
       ~4% on the single affected CSR).
     - `pm_transport_5min`/`fact_transport_5m` has no arrival-time column, so
       `nih.tools.asof.transport_pm_filter` only checks `ts_local <= as_of`.
@@ -178,7 +178,7 @@ def compare_rings(
 ) -> ToolResult:
     """Compare packet loss between two transport rings at comparable utilisation.
 
-    Builds the hero's control-group argument: same load, different
+    Builds the primary scenario's control-group argument: same load, different
     behaviour -> points to a router/software cause, not capacity.
 
     Step 1: pull as_of-filtered 5-min CSR rows for both rings in `window`.
@@ -402,7 +402,7 @@ def utilisation_history(
     """Raw utilisation/loss time series for CSRs over an arbitrary window.
 
     Used to answer "did these CSRs carry this load before, and with what
-    loss?" -- e.g. the hero's 17 Oct pre-upgrade baseline check. Unlike
+    loss?" -- e.g. the primary scenario's 17 Oct pre-upgrade baseline check. Unlike
     `get_csr_transport`, this returns the raw 5-min series, not aggregates.
 
     Args:

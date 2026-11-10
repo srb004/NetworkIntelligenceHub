@@ -13,7 +13,7 @@ What it does:
     every other M3-A tool here, which only ever looks at one instant).
 
 Key domain notes:
-    - `get_tickets` is the tool the hero "no KI-7712 leak before 00:40 on 31
+    - `get_tickets` is the tool the primary scenario "no KI-7712 leak before 00:40 on 31
       Oct" check runs against: `nih.tools.asof.trim_work_notes` reconstructs
       each work-note line's real calendar day (bare "HH:MM" lines inherit
       the previous line's day; a "Mon DD HH:MM" line both dates itself and
@@ -393,11 +393,7 @@ def _group_tickets_into_incidents(df: pd.DataFrame) -> pd.DataFrame:
                 "status": root_row["status"],
             }
         )
-    return (
-        pd.DataFrame(incidents)
-        .sort_values("first_seen", ascending=False)
-        .reset_index(drop=True)
-    )
+    return pd.DataFrame(incidents).sort_values("first_seen", ascending=False).reset_index(drop=True)
 
 
 def list_incident_history(
@@ -448,9 +444,7 @@ def list_incident_history(
         return empty_result_with_warning(str(exc))
 
     if df.empty:
-        return empty_result_with_warning(
-            f"no tickets visible between {start} and {effective_end}"
-        )
+        return empty_result_with_warning(f"no tickets visible between {start} and {effective_end}")
 
     df = asof.mask_ticket_future_fields(df, as_of)
     incidents = _group_tickets_into_incidents(df)

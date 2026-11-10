@@ -54,7 +54,7 @@ def test_get_active_alarms_requires_exactly_one_scope() -> None:
 def test_get_active_alarms_end_to_end_filters_and_masks() -> None:
     """A future-clearing alarm is active with its clear time hidden; a later-received one is absent.
 
-    `as_of` is local (19:15 -> 23:15 UTC, the hero's exact offset).
+    `as_of` is local (19:15 -> 23:15 UTC, the primary scenario's exact offset).
     """
     df = pd.DataFrame(
         [

@@ -19,7 +19,7 @@ Key domain notes:
       precondition from qih_telecom_synthetic_v1/reference/action_catalog.csv
       ("Target neighbours PRB < 70% AND target sites' backhaul utilisation
       < 60% AND no open transport alarms on target CSRs") -- this is what
-      lets the hero's steering-rejected evidence ("MKC025/027 share the
+      lets the primary scenario's steering-rejected evidence ("MKC025/027 share the
       defective R3 ring") be a direct tool call.
 """
 

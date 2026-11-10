@@ -1,7 +1,7 @@
 """Tests for nih.tools.transport (fixture-driven, DuckDB in-memory).
 
 Where this sits in the flow:
-    End-to-end tool-level tests for the hero's core control-group argument:
+    End-to-end tool-level tests for the primary scenario's core control-group argument:
     `compare_rings` restricting to a comparable-utilisation band before
     comparing loss, and `get_csr_transport`'s per-node aggregates.
 """

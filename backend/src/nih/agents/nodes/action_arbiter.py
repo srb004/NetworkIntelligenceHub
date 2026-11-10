@@ -46,7 +46,7 @@ Key domain notes:
       L3's ranking, while also not escalating straight to a disruptive fix on
       a borderline early-warning signal.
     - Actions are also assessed for every DISMISSED hypothesis (e.g. the
-      hero's "looks like congestion" alternative), not just the winning one,
+      primary scenario's "looks like congestion" alternative), not just the winning one,
       so the demo's "obvious" fix (e.g. ACT-STEER-01) still shows up,
       correctly rejected, in the final report -- the recommendation itself
       is still chosen only from the winning hypothesis's own candidates.

@@ -20,13 +20,13 @@ A **Network Intelligence Hub** portal:
 - Users: NOC engineers, network ops managers.
 - Correct root cause ranked #1 and correct action on replay scenarios RS-01..RS-07 (eval harness).
 - Unsafe action avoided (e.g. reject traffic steering in RS-02).
-- Time to diagnosis: minutes (agent run < ~90 s) vs hours in the as-is process. Hero case: answer at
+- Time to diagnosis: minutes (agent run < ~90 s) vs hours in the as-is process. Primary scenario case: answer at
   30 Oct 19:15, about 6 h before the vendor did.
 - Alarm noise reduction: many alarms → 1 root cause plus its symptoms.
 - Positioning: TM Forum autonomous networks, moving fault management from L2/L3 toward L4 with a human in the loop.
 
 ## Scope
-**Main demo:** hero incident **INC-1016** (CSR-OS 7.5.0 buffer defect under concert load; looks like
+**Main demo:** primary scenario incident **INC-1016** (CSR-OS 7.5.0 buffer defect under concert load; looks like
 capacity; steering makes it worse).
 **Extra replays:** INC-1002 fiber cut (A), INC-1006 config-change HO failures (B), INC-1001 battery
 exhaustion after mains failure (C), precursor INC-1015 (catch it early).

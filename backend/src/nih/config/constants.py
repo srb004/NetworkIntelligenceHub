@@ -35,7 +35,7 @@ UTIL_BAND_PP_DEFAULT = 10.0
 # compare_rings verdict heuristic: ring A's mean loss must be at least this
 # many times ring B's mean loss (or vice versa) to call the divergence
 # "supports" a non-capacity, router-specific cause. Confirmed against real
-# hero data (R3 mean loss 2.93% vs R4 0.01% at comparable utilisation).
+# primary scenario data (R3 mean loss 2.93% vs R4 0.01% at comparable utilisation).
 RING_LOSS_DIVERGENCE_RATIO = 5.0
 
 # compare_rings verdict floor: a ratio alone can flag pure noise at tiny
@@ -99,7 +99,7 @@ CAP_TEMP_01_PRB_THRESHOLD_PCT = 95.0
 CELL_RST_01_NEAR_ZERO_VOLUME_GB = 0.05
 
 # "Avoid peak unless impact is ongoing" (ACT-CSR-RB-01) has no clock hours in the
-# catalog -- chosen to bracket the hero's 18:30-23:30 evening-event impact window
+# catalog -- chosen to bracket the primary scenario's 18:30-23:30 evening-event impact window
 # (docs/01_plan.md, ground_truth_incidents.csv INC-1016). A documented assumption,
 # not a sourced number -- see the M3-B plan's "Flagged" section.
 BUSY_HOUR_START = 17
@@ -267,7 +267,7 @@ KB_DISCRIMINATOR_RELEVANCE_FLOOR = 0.01
 # A site is "critical" on the map/KPI cards when it has an active critical
 # alarm, or its transport loss is well above the healthy floor -- 10x
 # DEGRADED_LOSS_FLOOR_PCT (0.05%), i.e. >=0.5%, a judgment call for overview
-# colouring rather than a sourced threshold (the hero's R3 venue CSRs peak at
+# colouring rather than a sourced threshold (the primary scenario's R3 venue CSRs peak at
 # 2.7-4.3%, comfortably inside this band).
 SITE_HEALTH_CRITICAL_LOSS_MULTIPLIER = 10.0
 # "Degraded" (amber): any active alarm (major/minor/warning, no critical) or

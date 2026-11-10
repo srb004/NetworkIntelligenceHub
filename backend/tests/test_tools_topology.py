@@ -109,7 +109,8 @@ def test_get_neighbors_with_headroom_requires_exactly_one_scope() -> None:
 
 
 def test_get_neighbors_with_headroom_flags_no_headroom_when_shared_ring_is_loaded() -> None:
-    """Reproduces the hero's steering-rejected story: same-ring neighbours have no headroom."""
+    """Reproduces the primary scenario's steering-rejected story: same-ring neighbours
+    have no headroom."""
     neighbors = pd.DataFrame([{"source_cell_id": "C-MKC021-A", "target_cell_id": "C-MKC025-A"}])
     cells = pd.DataFrame([{"cell_id": "C-MKC025-A", "site_id": "MKC025"}])
     pm = pd.DataFrame(

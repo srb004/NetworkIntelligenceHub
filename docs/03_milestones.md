@@ -30,7 +30,7 @@ Claude Code updates the Status column when a milestone completes.
 - Upload script/notebook: CSVs → UC Volume → `nih_bronze` (18 tables) + `nih_reference` (5); eval → `nih_eval`.
 - Silver: typed, alarms converted to local + UTC columns, duplicates removed, late/missing data flagged.
 - Gold views per `docs/05_data_plan.md`.
-- Data-quality and EDA notebook: row counts vs README, gaps found, hero-incident sanity charts (R3 vs R4 loss vs utilisation).
+- Data-quality and EDA notebook: row counts vs README, gaps found, primary-scenario incident sanity charts (R3 vs R4 loss vs utilisation).
 
 **M2-A ✅ (2026-11-07)** — Databricks Asset Bundle (`databricks/`) deployed to the `dev` target
 against the shared `dbx_migration_poc` catalog. `00_setup_schemas_volumes` created the 5 `nih_*`
@@ -55,7 +55,7 @@ gap rows never leak a non-NULL KPI or aggregate into a false 0%), and `mart_netw
 DQ gate: 70/70 checks passed (row counts, key uniqueness, timezone sanity, gap patterns, no future
 timestamps, gold KPI ranges — including an explicit `util_out_pct` ∈ [0, 110] bound, since egress
 micro-bursts legitimately push utilisation above the shaped-rate denominator; confirmed max
-104.36% — gap-null invariant). Hero sanity confirmed: `fn_csr_sw_asof('2026-10-30 19:15:00')`
+104.36% — gap-null invariant). Primary scenario sanity confirmed: `fn_csr_sw_asof('2026-10-30 19:15:00')`
 returns exactly the expected 14 CSRs on 7.5.0 (12 Riverside East + 2 Northgate pilots); ring-level
 R3 vs R4 loss at comparable utilisation shows no divergence on 17 Oct (pre-upgrade), an early
 R3-only signal on 28 Oct, and a clear R3-only spike on 30 Oct — but since `fact_ring_transport_15m`
@@ -72,7 +72,7 @@ fallback was needed. M3 (as_of-safe agent tools) is next.
 - `nih.data` repository with Databricks and DuckDB backends behind one interface.
 - Typed tools (pydantic in/out), all with `as_of`, read-only, returning evidence with citations.
 - Query-library templates Q01–Q20 wrapped as safe parameterised tools.
-- Unit tests prove no post-as_of leakage and that the hero evidence is retrievable at 30 Oct 19:15.
+- Unit tests prove no post-as_of leakage and that the primary scenario evidence is retrievable at 30 Oct 19:15.
 
 **M3-A ✅ (2026-11-08)** — `nih.data` (`base`/`databricks`/`duckdb_backend`/`factory`/`tables`/
 `dialect`/`cache`/`errors`) and `nih.tools` (`evidence`/`asof`/`network`/`transport`/`alarms`/
@@ -94,7 +94,7 @@ after midnight the next day is excluded even though its bare time looks early. `
 headroom` directly evaluates all three `ACT-STEER-01` preconditions (neighbour PRB, serving CSR
 backhaul, open transport alarm) in one call. 113 tests green (`just test`), including 7 integration
 tests (`just test-integration`, real Databricks + a real `just export-parquet` DuckDB export) that
-reproduce every hero (INC-1016) leakage check named in the task brief and a DuckDB/Databricks parity
+reproduce every primary scenario (INC-1016) leakage check named in the task brief and a DuckDB/Databricks parity
 check over the same 5 calls — all passing on the first real run. `scripts/export_gold_parquet.py`
 exports all 22 gold/silver/reference tables (1,591,534 rows) via DuckDB's own parquet writer (no new
 `pyarrow` dependency), with `inventory_transport_nodes` exported on an explicit column list excluding
@@ -113,7 +113,7 @@ checker** (`tools/actions.py`): one `_check_<action_id>` function per action bui
 testable `PreconditionCheck`s from M3-A tools; `check_action`/`rank_actions` confirmed against real
 data — RS-02's steering scenario (30-Oct 21:15, `MKC021-AN`→`MKC025-AN`/`MKC027-AN`) correctly **not
 eligible** (PRB 96.56% vs 70% threshold, backhaul 104.36% vs 60%, 3 open transport alarms, all fail;
-blast radius 2/6 passes); hero `ACT-CSR-RB-01`/`ACT-CSR-QOS-01` both eligible at 19:15 with a
+blast radius 2/6 passes); primary scenario `ACT-CSR-RB-01`/`ACT-CSR-QOS-01` both eligible at 19:15 with a
 busy-hour warning on the rollback; the INC-1007 look-alike correctly shows `ACT-CSR-RB-01` **not**
 eligible on R5 (no prior build — R5 never received the 7.5.0 upgrade) while `ACT-PROV-TKT-01` is
 eligible. **Anomaly detection** (`tools/detect.py`): `detect_anomalies`/`group_incidents` compare
@@ -141,7 +141,7 @@ site) catches INC-1005's antenna misalignment. All three thresholds are telecom 
 observed incident magnitudes. Re-ran `detection_report.py`: **13/13** real-fault incidents now
 detected, both negative controls (INC-1009 expected event load, INC-1017 mains failure/no impact)
 still correctly produce no incident. 188 tests green (`just test`: 164 unit, up from 156; `just
-test-integration`: 24, all still passing including the pre-existing hero/RS-02/17-Oct scenarios).
+test-integration`: 24, all still passing including the pre-existing primary scenario/RS-02/17-Oct scenarios).
 M5 (LangGraph agents) is next; M4 (RAG) is queued before it per the milestone order above.
 
 **Known false positive for M10 review:** at 17-Oct 21:00 (the "expected event load, no fault"
@@ -154,7 +154,7 @@ M10 hardening: either accept it as realistic noise (the floor is already sourced
 `action_catalog.csv`'s own "healthy" definition) or add a minimum-duration/persistence check before
 a single-sample loss spike counts as a candidate incident.
 
-**M4 RAG** – vault chunked by heading, embedded, searchable; KI-7712 (KV-001) and KV-004 retrieved for the hero query.
+**M4 RAG** – vault chunked by heading, embedded, searchable; KI-7712 (KV-001) and KV-004 retrieved for the primary scenario query.
 
 **M4 RAG ✅ (2026-11-09)** — Two companion fixes first: (1) `Settings`' `env_file=".env"` was resolved
 relative to CWD, and every `just` recipe `cd`s into `backend/` first, so the repo-root `.env` (and the
@@ -205,25 +205,25 @@ visibility rule (date-granularity, since `doc_date` has no time-of-day) as a new
 existing SQL-fragment/pandas-masking layers. `nih.tools.knowledge.search_knowledge`/`get_document` wrap
 retrieval in the same `Evidence`/`ToolResult` contract as every other tool.
 
-Confirmed against the real, fully-embedded index (48/48 chunks embedded, 0 warnings): hero query
+Confirmed against the real, fully-embedded index (48/48 chunks embedded, 0 warnings): primary scenario query
 ("packet loss and queue drops under heavy load after router upgrade to 7.5.0") at `as_of = 2026-10-30
 19:15` → rank 2 `KV-001 :: 5. Known issues > KI-7712`, rank 3 `KV-004 :: Root cause`; the same query at
 `as_of = 2026-10-18` returns no `KV-001` chunk at all. Labelled set
 (`backend/tests/data/kb_queries.yaml`, `backend/tests/test_rag_retrieval_quality.py`): **hit@1 = 5/6,
 hit@3 = 6/6, hit@5 = 6/6**. 235 tests green (`just test`: 210 unit, up from 164; `just test-integration`:
-25/25, up from 24, every pre-existing hero/RS-02/17-Oct/query-library scenario still passing alongside
+25/25, up from 24, every pre-existing primary scenario/RS-02/17-Oct/query-library scenario still passing alongside
 the new retrieval-quality test against real embeddings). M5 (LangGraph agents) is next.
 
 **M5 Agents** – LangGraph graph per docs/02; streamed trace; deterministic action precondition checks;
-eval harness scores RS-01..RS-07 (root cause, action, avoided action) and writes a report. Target ≥ 6/7 with the hero correct.
+eval harness scores RS-01..RS-07 (root cause, action, avoided action) and writes a report. Target ≥ 6/7 with the primary scenario correct.
 
 **M5-A ✅ (2026-11-09)** — `nih.agents` (`state`/`tooling`/`trace`/`validators`/`taxonomy`/`graph` +
 `nodes/{supervisor,ran_agent,transport_agent,change_agent,power_weather_agent,event_context_agent,
 core_agent,knowledge_agent,hypothesis_ranker,action_arbiter,report_writer}`) built and run end to end
 against the real DuckDB export and a real Azure OpenAI (`gpt-5-mini`) deployment — the graph diagram
 in `docs/02_architecture.md` is the actual compiled `StateGraph`, not a plan. 47 unit tests green
-(`just test`: 243 total, up from 210) plus one hero integration test
-(`backend/tests/test_hero_rca_integration.py`, `just test-integration`, real LLM + DuckDB, skips if
+(`just test`: 243 total, up from 210) plus one primary scenario integration test
+(`backend/tests/test_primary_scenario_rca_integration.py`, `just test-integration`, real LLM + DuckDB, skips if
 either isn't configured).
 
 As_of safety (principle #2) is structural, not just convention: `tooling._strip_as_of` rebuilds every
@@ -241,7 +241,7 @@ fully traceable without a citation). `rank_actions` itself documents that it doe
 eligible **non-monitor** action, falling back to `ACT-MONITOR-01` only when nothing else is eligible)
 is what keeps a risk-tier-0, always-eligible monitor action from silently winning every ranking.
 
-Three real correctness gaps were found and fixed by actually running the hero scenario against a real
+Three real correctness gaps were found and fixed by actually running the primary scenario against a real
 LLM, not just unit tests (dense LLM agent systems fail in ways only a real run surfaces): (1) a
 specialist's `HumanMessage` originally carried only the free-text question, no structured incident
 data — observed inventing a nonexistent `site_id="riverside"` from the question's wording instead of
@@ -259,7 +259,7 @@ uncaught `ValueError` when a hypothesis' candidate actions need cell/link-grain 
 ring/site-based target resolution didn't supply (`_resolve_cells_for_sites` added; the whole
 assessment step wrapped in try/except, degrading to "no action assessed" rather than crashing).
 
-Confirmed against a real, saved hero run (`just rca --question "Riverside cluster is degrading during
+Confirmed against a real, saved primary scenario run (`just rca --question "Riverside cluster is degrading during
 the concert. What is the root cause and what should we do?" --as-of "2026-10-30 19:15"`,
 `backend/data/runs/20261109T105106.json`): root cause **Transport / Router software / Software defect -
 QoS/queuing** (confidence 0.88), evidence citing `compare_rings` (R3 mean loss 2.93% at ≥91.2% util vs
@@ -361,7 +361,7 @@ width (no more clipped-left-edge chat bubbles); Knowledge Base got a "how search
 card, 6 sample-question chips, a responsive square-card results/browse grid with highlighted
 matches, and a side panel for the opened document.
 
-**M10** – dry-run script, cached hero run, offline DuckDB mode, demo runbook, README, screenshots/video fallback.
+**M10** – dry-run script, cached primary scenario run, offline DuckDB mode, demo runbook, README, screenshots/video fallback.
 
 **M10 ✅ (ASK2)** — `docs/demo_runbook.md` is the demo-script deliverable (pre-demo checklist +
 click-by-click script + backup/fallback notes + timing guide). "Cached runs" = the 3 canonical

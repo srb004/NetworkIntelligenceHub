@@ -10,6 +10,6 @@ What it does:
     preventing any future-data leakage during a demo run.
 
 Key domain notes:
-    - Default as_of is the hero-incident replay cutoff (2026-10-30T19:15:00 local).
+    - Default as_of is the primary-scenario incident replay cutoff (2026-10-30T19:15:00 local).
     - Implemented starting in M6 (FastAPI backend: replay clock endpoint).
 """

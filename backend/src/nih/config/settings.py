@@ -13,7 +13,7 @@ What it does:
 Key domain notes:
     - Secrets (tokens, API keys) are typed as `SecretStr` so they never render in
       logs, tracebacks, or `repr()` output by accident.
-    - The replay default `as_of` is the hero-incident cutoff used throughout the
+    - The replay default `as_of` is the primary-scenario incident cutoff used throughout the
       demo (see docs/01_plan.md): 30 Oct 2026, 19:15 local time.
     - `env_file` is resolved to absolute paths from this module's own location
       (`_REPO_ROOT`), not from the current working directory -- every `just`
@@ -39,7 +39,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 # parents: config -> nih -> src -> backend -> <repo root>.
 _REPO_ROOT = Path(__file__).resolve().parents[4]
 
-# Replay default: the hero-incident (INC-1016) detection cutoff used across every
+# Replay default: the primary-scenario incident (INC-1016) detection cutoff used across every
 # demo scenario unless a specific replay scenario overrides it. See
 # docs/01_plan.md and .claude/skills/verizon-rca-project-context/SKILL.md.
 DEFAULT_REPLAY_AS_OF = "2026-10-30T19:15:00"

@@ -233,7 +233,7 @@ Search as the scale-up path. `nih.tools.asof.kb_doc_visible(doc_date, as_of)` is
 visibility rule — date-granularity, since `doc_date` carries no time-of-day — applied before scoring,
 never after. `nih.tools.knowledge.search_knowledge`/`get_document` wrap `retrieve` in the same
 `Evidence`/`ToolResult` contract as every other tool. Confirmed against the real, fully-embedded
-index: the hero query ("packet loss and queue drops under heavy load after router upgrade to 7.5.0")
+index: the primary scenario query ("packet loss and queue drops under heavy load after router upgrade to 7.5.0")
 at `as_of = 2026-10-30 19:15` returns the KI-7712 chunk rank 2 and KV-004 rank 3; at `as_of =
 2026-10-18`, KV-001 (published 19 Oct) is absent from the results entirely. Across the labelled set in
 `backend/tests/data/kb_queries.yaml`: hit@1 = 5/6, hit@3 = 6/6, hit@5 = 6/6.

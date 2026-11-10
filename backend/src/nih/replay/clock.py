@@ -14,7 +14,7 @@ What it does:
     incident table.
 
 Key domain notes:
-    - The hero moment's timestamp matches `Settings.replay_default_as_of`
+    - The primary scenario moment's timestamp matches `Settings.replay_default_as_of`
       exactly (both sourced from the same plan doc) -- kept as two values
       rather than one import so `Settings` has no dependency on `nih.replay`.
 """
@@ -70,7 +70,7 @@ DEMO_MOMENTS: tuple[DemoMoment, ...] = (
         as_of=datetime(2026, 10, 30, 19, 15),
         description=(
             "The full Riverside cluster degradation: root cause, evidence, dismissed "
-            "red herrings, and the action arbiter's recommendation."
+            "alternatives, and the action arbiter's recommendation."
         ),
     ),
     DemoMoment(

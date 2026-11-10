@@ -14,7 +14,7 @@ What it does:
 Key domain notes:
     - Skipped (not failed) if data/kb/kb_chunks.parquet doesn't exist yet
       (run `just build-kb` first) or no embedder/API key is configured --
-      mirrors test_hero_leakage_integration.py's skip-if-unreachable pattern.
+      mirrors test_primary_scenario_leakage_integration.py's skip-if-unreachable pattern.
 """
 
 from __future__ import annotations
@@ -75,7 +75,7 @@ def embedder(chunks_df: pd.DataFrame) -> Embedder:
         raise
 
 
-def test_hero_query_and_the_rest_of_the_labelled_set(
+def test_primary_scenario_query_and_the_rest_of_the_labelled_set(
     chunks_df: pd.DataFrame, embedder: Embedder
 ) -> None:
     """Runs every labelled query, asserts its expectation, and reports hit@1/3/5."""

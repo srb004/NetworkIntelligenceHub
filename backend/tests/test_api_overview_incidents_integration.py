@@ -28,8 +28,8 @@ def _require_parquet_export() -> None:
         pytest.skip(f"parquet export not available: {exc}")
 
 
-def test_overview_returns_kpis_trend_and_sites_for_the_hero_moment() -> None:
-    """30 Oct 19:15 is the hero incident: KPI cards show one open incident."""
+def test_overview_returns_kpis_trend_and_sites_for_the_primary_scenario_moment() -> None:
+    """30 Oct 19:15 is the primary scenario incident: KPI cards show one open incident."""
     response = client.get("/api/overview", params={"as_of": "2026-10-30T19:15:00"})
 
     assert response.status_code == 200
@@ -41,7 +41,7 @@ def test_overview_returns_kpis_trend_and_sites_for_the_hero_moment() -> None:
     assert body["history"]["open_incidents_sparkline"][-1] == body["kpis"]["open_incidents"]
 
 
-def test_incidents_lists_the_hero_candidate_incident() -> None:
+def test_incidents_lists_the_primary_scenario_candidate_incident() -> None:
     """30 Oct 19:15 clusters into a critical R3 candidate incident."""
     response = client.get("/api/incidents", params={"as_of": "2026-10-30T19:15:00"})
 

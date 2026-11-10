@@ -76,6 +76,9 @@ from nih.tools.actions import ActionAssessment
 from nih.tools.evidence import Evidence
 
 _SUMMARY_BLOCK_WORD_LIMIT = 70
+# Root-cause block = headline + 3 evidence bullets: 70 words cut bullets mid-sentence
+# ("…indicating a", seen 10 Nov). The prompt asks for <= 22 words per bullet.
+_ROOT_CAUSE_BLOCK_WORD_LIMIT = 110
 
 # `agents/prompts/report_writer.md` is this node's system prompt (same convention
 # as `_specialist_base.py`'s `_PROMPTS_DIR` for the specialists) -- in particular
@@ -252,12 +255,15 @@ def _trim_to_word_limit(parts: list[str], limit: int) -> list[str]:
     draft usually already complies, this just guarantees it.
     """
     words = [p.split() for p in parts]
+    trimmed = [False] * len(words)
     while sum(len(w) for w in words) > limit:
         longest = max(range(len(words)), key=lambda i: len(words[i]))
         if not words[longest]:
             break
         words[longest].pop()
-    return [" ".join(w) for w in words]
+        trimmed[longest] = True
+    # Mark a cut visibly instead of leaving a dangling "...indicating a".
+    return [" ".join(w) + ("…" if t and w else "") for w, t in zip(words, trimmed, strict=True)]
 
 
 def _alternative_text(
@@ -267,14 +273,24 @@ def _alternative_text(
 
     Previously this showed the recommended action's own *undo* step (e.g. "Revert to
     SB-DEFAULT"), which reads as if reverting were an alternative fix -- wrong (seen in
-    the 10 Nov hero export). Prefer another eligible, non-monitor action (e.g. the
+    the 10 Nov primary scenario export). Prefer another eligible, non-monitor action (e.g. the
     software rollback); fall back to monitoring only if nothing else is eligible.
     """
     if recommended is None:
         return "No eligible action identified; monitor only."
-    for a in sorted(assessments, key=lambda a: a.risk_tier):
-        if a.eligible and a.action_id != recommended.action_id and "MONITOR" not in a.action_id:
-            return f"{a.action_name} ({a.action_id}), approval: {a.approval_required}"
+    # Prefer an eligible action from the SAME action family as the recommendation
+    # (ACT-CSR-QOS-01 -> ACT-CSR-RB-01): an alternative remedy for the same fault.
+    # A generic action (e.g. field dispatch, picked by risk tier alone on 10 Nov)
+    # is only a last resort.
+    family = recommended.action_id.split("-")[1] if "-" in recommended.action_id else ""
+    candidates = [
+        a
+        for a in assessments
+        if a.eligible and a.action_id != recommended.action_id and "MONITOR" not in a.action_id
+    ]
+    candidates.sort(key=lambda a: (a.action_id.split("-")[1] != family, a.risk_tier))
+    for a in candidates:
+        return f"{a.action_name} ({a.action_id}), approval: {a.approval_required}"
     return "Monitor only if the action cannot be approved in time."
 
 
@@ -296,7 +312,7 @@ def _build_summary(
         for b in draft.root_cause.evidence_bullets
     ]
     headline, *bullet_texts = _trim_to_word_limit(
-        [draft.root_cause.headline, *(b.text for b in bullets)], _SUMMARY_BLOCK_WORD_LIMIT
+        [draft.root_cause.headline, *(b.text for b in bullets)], _ROOT_CAUSE_BLOCK_WORD_LIMIT
     )
     bullets = [b.model_copy(update={"text": t}) for b, t in zip(bullets, bullet_texts, strict=True)]
 
