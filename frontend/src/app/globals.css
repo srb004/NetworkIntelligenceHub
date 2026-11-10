@@ -142,3 +142,29 @@
     @apply font-sans;
   }
 }
+
+/* RCA report print export (/rca/report/print) -- A4, hide the on-screen-only
+   "Print / Save as PDF" trigger button, force light backgrounds regardless of
+   the viewer's theme. Page numbers come from the browser's own print
+   header/footer (on by default in Chrome); CSS Paged Media margin-box
+   content (@bottom-center etc.) isn't reliably supported by any mainstream
+   browser's print engine, so it isn't relied on here. */
+@page {
+  size: A4;
+  margin: 16mm 14mm;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  html,
+  body {
+    background: #ffffff;
+  }
+  .print-report {
+    color-scheme: light;
+    max-width: none;
+    padding: 0;
+  }
+}

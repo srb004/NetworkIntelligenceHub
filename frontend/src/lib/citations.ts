@@ -42,3 +42,21 @@ export function splitTextWithCitations(
   }
   return segments;
 }
+
+/**
+ * Strip every known evidence_id substring (and one tightly-wrapping bracket/
+ * quote/paren, if present) out of `text`, for layouts that render citation
+ * chips separately rather than inline (e.g. a sub-card with chips aligned
+ * right) -- the caller renders `bullet.evidence_ids` as its own chip row.
+ */
+export function stripCitationIds(text: string, ordinals: Map<string, number>): string {
+  const ids = [...ordinals.keys()].sort((a, b) => b.length - a.length);
+  if (ids.length === 0) return text;
+
+  const pattern = new RegExp(`[(["']?(?:${ids.map(escapeRegExp).join("|")})[)\\]"']?`, "g");
+  return text
+    .replace(pattern, "")
+    .replace(/\s{2,}/g, " ")
+    .replace(/\s+([.,;:!?])/g, "$1")
+    .trim();
+}

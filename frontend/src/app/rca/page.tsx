@@ -149,12 +149,12 @@ function RootCauseAiContent() {
 
               <div className="mt-2 flex flex-col gap-2 border-t border-border pt-3">
                 <p className="text-xs font-medium text-muted-foreground">Play a saved run</p>
-                <div className="flex gap-2">
+                <div className="flex min-w-0 gap-2">
                   <select
                     value={selectedRunName}
                     onChange={(e) => setSelectedRunName(e.target.value)}
                     disabled={isLoadingSavedRuns || savedRunNames.length === 0}
-                    className="h-9 flex-1 rounded-md border border-input bg-transparent px-2 text-sm disabled:opacity-50"
+                    className="h-9 w-full min-w-0 flex-1 truncate rounded-md border border-input bg-transparent px-2 text-sm disabled:opacity-50"
                   >
                     {savedRunNames.length === 0 ? (
                       <option value="">No saved runs yet</option>
@@ -168,6 +168,7 @@ function RootCauseAiContent() {
                   </select>
                   <Button
                     variant="outline"
+                    className="shrink-0"
                     disabled={isRunning || savedRunNames.length === 0}
                     onClick={() => selectedRunName && playCachedRun(selectedRunName)}
                   >
@@ -206,11 +207,13 @@ function RootCauseAiContent() {
               {error && <p className="text-xs text-destructive">{error}</p>}
             </CollapsibleSection>
 
+            {report && (
             <CollapsibleSection title="Agent trace" open={traceOpen} onToggle={() => setTraceOpen((o) => !o)}>
               <div className="max-h-[60vh] overflow-y-auto">
                 <AgentTimeline trace={trace} isRunning={isRunning} />
               </div>
             </CollapsibleSection>
+            )}
           </>
         )}
       </div>
@@ -218,6 +221,16 @@ function RootCauseAiContent() {
       <div className="min-w-0 flex-1">
         {report ? (
           <ReportPanel report={report} evidence={evidence} trace={trace} />
+        ) : isRunning || trace.length > 0 ? (
+          <Card>
+            <CardContent className="flex flex-col gap-3 py-5">
+              <div className="flex items-center gap-2 text-sm font-semibold">
+                {isRunning && <Loader2 className="size-4 animate-spin text-primary" />}
+                Agents at work: live investigation trace
+              </div>
+              <AgentTimeline trace={trace} isRunning={isRunning} />
+            </CardContent>
+          </Card>
         ) : (
           <Card>
             <CardContent className="py-16 text-center text-sm text-muted-foreground">

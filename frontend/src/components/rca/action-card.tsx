@@ -25,11 +25,13 @@ export function ActionCard({ recommended, rejected }: ActionCardProps) {
     <div className="flex flex-col gap-3">
       {recommended ? (
         <Card className="border-l-4 border-l-primary">
-          <CardHeader className="flex-row items-center justify-between space-y-0">
-            <CardTitle className="text-sm text-foreground">
+          <CardHeader className="flex-row items-start justify-between gap-2 space-y-0">
+            <CardTitle className="min-w-0 break-words text-sm text-foreground">
               Recommended: {recommended.action_name}
             </CardTitle>
-            <Badge variant="outline">risk tier {recommended.risk_tier}</Badge>
+            <Badge variant="outline" className="shrink-0">
+              risk tier {recommended.risk_tier}
+            </Badge>
           </CardHeader>
           <CardContent className="flex flex-col gap-2 text-sm">
             <p>{recommended.rationale}</p>

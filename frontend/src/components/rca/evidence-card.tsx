@@ -34,12 +34,12 @@ export function EvidenceCard({ row, evidence, ordinal, isHighlighted }: Evidence
       id={`evidence-${row.evidence_id}`}
       className={cn(isHighlighted && "ring-2 ring-primary transition-shadow")}
     >
-      <CardHeader className="flex-row items-start justify-between space-y-0">
-        <div>
-          <CardTitle className="text-sm text-foreground">{row.title}</CardTitle>
-          <p className="mt-1 text-xs text-muted-foreground">{row.tool_name}</p>
+      <CardHeader className="flex-row items-start justify-between gap-2 space-y-0">
+        <div className="min-w-0">
+          <CardTitle className="truncate text-sm text-foreground">{row.title}</CardTitle>
+          <p className="mt-1 truncate text-xs text-muted-foreground">{row.tool_name}</p>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1.5">
           {!!ordinal && <Badge variant="secondary">E{ordinal}</Badge>}
           {row.verdict && (
             <Badge variant={VERDICT_VARIANT[row.verdict]}>{row.verdict}</Badge>

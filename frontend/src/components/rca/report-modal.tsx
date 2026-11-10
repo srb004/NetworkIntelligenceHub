@@ -17,6 +17,14 @@
  * an id that isn't cited by the top hypothesis).
  */
 
+import {
+  BookOpen,
+  FileText,
+  GitCommit,
+  GitCompare,
+  History,
+  ShieldCheck,
+} from "lucide-react";
 import { useMemo, useState } from "react";
 
 import { AgentTimeline } from "@/components/rca/agent-timeline";
@@ -29,6 +37,7 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
+import { stripCitationIds } from "@/lib/citations";
 import { buildEvidenceOrdinals } from "@/lib/evidence-ordinals";
 import type { Evidence, Hypothesis, RCAReport, TraceEvent } from "@/lib/types";
 
@@ -39,6 +48,16 @@ function confidenceVariant(confidence: number): "success" | "warning" | "destruc
   if (confidence >= 0.75) return "success";
   if (confidence >= 0.5) return "warning";
   return "destructive";
+}
+
+/** Pick a representative icon for one root-cause evidence bullet, by keyword. */
+function bulletIcon(text: string) {
+  const t = text.toLowerCase();
+  if (/compar|control|peer|diverg/.test(t)) return GitCompare;
+  if (/baseline|histor|prior|before/.test(t)) return History;
+  if (/change|upgrade|rollout|build|deploy|footprint/.test(t)) return GitCommit;
+  if (/known issue|knowledge|vendor|runbook|documentation/.test(t)) return BookOpen;
+  return FileText;
 }
 
 interface ReportModalProps {
@@ -103,7 +122,9 @@ export function ReportModal({ open, onOpenChange, report, evidence, trace }: Rep
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="w-[90vw] max-w-[90vw]">
         <DialogHeader>
-          <DialogTitle>Root cause report — {report.root_cause.l3_failure_mode}</DialogTitle>
+          <DialogTitle className="pr-8 break-words">
+            Root cause report — {report.root_cause.l3_failure_mode}
+          </DialogTitle>
         </DialogHeader>
         <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-6">
           <Tabs value={activeTab} onValueChange={(value) => setActiveTab(value as string)}>
@@ -116,70 +137,113 @@ export function ReportModal({ open, onOpenChange, report, evidence, trace }: Rep
             </TabsList>
 
             <TabsPanel value="summary" className="pt-4 text-[15px] leading-[1.6]">
-              <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
-                <Card>
-                  <CardHeader className="flex-row items-center justify-between space-y-0">
-                    <CardTitle className="text-sm text-foreground">Most likely root cause</CardTitle>
-                    <Badge variant={confidenceVariant(rootCauseBlock.confidence)}>
+              <div className="grid grid-cols-1 items-stretch gap-4 lg:grid-cols-3">
+                <Card className="flex h-full flex-col p-5">
+                  <CardHeader className="flex-row items-start justify-between gap-2 space-y-0 px-0">
+                    <CardTitle className="min-w-0 text-sm font-semibold text-foreground">
+                      Most likely root cause
+                    </CardTitle>
+                    <Badge variant={confidenceVariant(rootCauseBlock.confidence)} className="shrink-0">
                       {Math.round(rootCauseBlock.confidence * 100)}% confidence
                     </Badge>
                   </CardHeader>
-                  <CardContent className="flex flex-col gap-2 text-sm">
-                    <p>
+                  <CardContent className="flex flex-1 flex-col gap-3 px-0 text-sm">
+                    <p className="break-words">
                       <CitationText
                         text={rootCauseBlock.headline}
                         ordinals={ordinals}
                         onCitationClick={handleCitationClick}
                       />
                     </p>
-                    <ul className="flex flex-col gap-1.5">
-                      {rootCauseBlock.evidence_bullets.map((bullet, i) => (
-                        <li key={i} className="flex gap-2">
-                          <span className="mt-1 size-1.5 shrink-0 rounded-full bg-primary" />
-                          <span>
-                            <CitationText
-                              text={bullet.text}
-                              ordinals={ordinals}
-                              onCitationClick={handleCitationClick}
-                            />
-                          </span>
-                        </li>
-                      ))}
+                    <ul className="flex flex-1 flex-col gap-2">
+                      {rootCauseBlock.evidence_bullets.map((bullet, i) => {
+                        const Icon = bulletIcon(bullet.text);
+                        const chipIds = [...new Set(bullet.evidence_ids)];
+                        return (
+                          <li
+                            key={i}
+                            className="flex items-start gap-2.5 rounded-lg border border-border bg-accent/40 p-3"
+                          >
+                            <Icon className="mt-0.5 size-4 shrink-0 text-primary" />
+                            <span className="min-w-0 flex-1 break-words">
+                              {stripCitationIds(bullet.text, ordinals)}
+                            </span>
+                            {chipIds.length > 0 && (
+                              <div className="flex shrink-0 flex-wrap items-start justify-end gap-1">
+                                {chipIds.map((id) => (
+                                  <button
+                                    key={id}
+                                    type="button"
+                                    className="cursor-pointer"
+                                    onClick={() => handleCitationClick(id)}
+                                  >
+                                    <Badge variant="outline">E{ordinals.get(id) ?? "?"}</Badge>
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </li>
+                        );
+                      })}
                     </ul>
                   </CardContent>
                 </Card>
 
-                <Card>
-                  <CardHeader className="flex-row items-center justify-between space-y-0">
-                    <CardTitle className="text-sm text-foreground">Resolve now</CardTitle>
-                    {resolveNow.approver && <Badge variant="outline">{resolveNow.approver}</Badge>}
+                <Card className="flex h-full flex-col p-5">
+                  <CardHeader className="gap-2 px-0">
+                    <CardTitle className="text-sm font-semibold text-foreground">Resolve now</CardTitle>
+                    {resolveNow.approver && (
+                      <Badge variant="outline" className="w-fit">
+                        Approval: {resolveNow.approver}
+                      </Badge>
+                    )}
                   </CardHeader>
-                  <CardContent className="flex flex-col gap-2 text-sm">
+                  <CardContent className="flex flex-1 flex-col gap-3 px-0 text-sm">
                     {resolveNow.action_name ? (
                       <>
-                        <p className="font-medium">
-                          {resolveNow.action_name} ({resolveNow.action_id})
+                        <p className="text-base font-semibold break-words text-foreground">
+                          {resolveNow.action_name}{" "}
+                          <span className="font-normal text-muted-foreground">
+                            ({resolveNow.action_id})
+                          </span>
                         </p>
-                        <p>
-                          <CitationText
-                            text={resolveNow.expected_outcome}
-                            ordinals={ordinals}
-                            onCitationClick={handleCitationClick}
-                          />
-                        </p>
-                        {resolveNow.verification && (
-                          <p className="text-xs text-muted-foreground">
-                            Verified by: {resolveNow.verification}
-                          </p>
-                        )}
-                        {resolveNow.alternative && (
-                          <p className="text-xs text-muted-foreground">
-                            Alternative: {resolveNow.alternative}
-                          </p>
-                        )}
+                        <dl className="flex flex-col gap-2.5">
+                          <div className="min-w-0">
+                            <dt className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                              Expected outcome
+                            </dt>
+                            <dd className="mt-0.5 break-words">
+                              <CitationText
+                                text={resolveNow.expected_outcome}
+                                ordinals={ordinals}
+                                onCitationClick={handleCitationClick}
+                              />
+                            </dd>
+                          </div>
+                          {resolveNow.verification && (
+                            <div className="min-w-0">
+                              <dt className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                                Verified by
+                              </dt>
+                              <dd className="mt-0.5 break-words text-muted-foreground">
+                                {resolveNow.verification}
+                              </dd>
+                            </div>
+                          )}
+                          {resolveNow.alternative && (
+                            <div className="min-w-0">
+                              <dt className="text-xs font-medium tracking-wide text-muted-foreground uppercase">
+                                Alternative
+                              </dt>
+                              <dd className="mt-0.5 break-words text-muted-foreground">
+                                {resolveNow.alternative}
+                              </dd>
+                            </div>
+                          )}
+                        </dl>
                       </>
                     ) : (
-                      <p>
+                      <p className="break-words">
                         <CitationText
                           text={resolveNow.expected_outcome || "No eligible action identified; monitor only."}
                           ordinals={ordinals}
@@ -190,16 +254,22 @@ export function ReportModal({ open, onOpenChange, report, evidence, trace }: Rep
                   </CardContent>
                 </Card>
 
-                <Card>
-                  <CardHeader>
-                    <CardTitle className="text-sm text-foreground">Prevent next time</CardTitle>
+                <Card className="flex h-full flex-col p-5">
+                  <CardHeader className="px-0">
+                    <CardTitle className="text-sm font-semibold text-foreground">
+                      Prevent next time
+                    </CardTitle>
                   </CardHeader>
-                  <CardContent>
-                    <ul className="flex flex-col gap-1.5 text-sm">
+                  <CardContent className="flex-1 px-0">
+                    <ol className="flex flex-col gap-2">
                       {prevention.bullets.map((bullet, i) => (
-                        <li key={i} className="flex gap-2">
-                          <span className="mt-1 size-1.5 shrink-0 rounded-full bg-primary" />
-                          <span>
+                        <li
+                          key={i}
+                          className="flex items-start gap-2.5 rounded-lg border border-border bg-accent/40 p-3 text-sm"
+                        >
+                          <ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary" />
+                          <span className="min-w-0 flex-1 break-words">
+                            <span className="font-semibold text-foreground">{i + 1}. </span>
                             <CitationText
                               text={bullet}
                               ordinals={ordinals}
@@ -208,7 +278,7 @@ export function ReportModal({ open, onOpenChange, report, evidence, trace }: Rep
                           </span>
                         </li>
                       ))}
-                    </ul>
+                    </ol>
                   </CardContent>
                 </Card>
               </div>

@@ -30,9 +30,11 @@ export function DiscriminatorScorecard({ results }: { results: DiscriminatorResu
       </p>
       {results.map((result) => (
         <Card key={result.l3_failure_mode}>
-          <CardHeader className="flex-row items-center justify-between space-y-0">
-            <CardTitle className="text-sm text-foreground">{result.l3_failure_mode}</CardTitle>
-            <span className="text-xs font-medium text-muted-foreground">
+          <CardHeader className="flex-row items-start justify-between gap-2 space-y-0">
+            <CardTitle className="min-w-0 break-words text-sm text-foreground">
+              {result.l3_failure_mode}
+            </CardTitle>
+            <span className="shrink-0 text-xs font-medium whitespace-nowrap text-muted-foreground">
               {VERDICT_LABEL[result.verdict]}
             </span>
           </CardHeader>

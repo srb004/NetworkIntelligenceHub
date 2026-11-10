@@ -61,14 +61,14 @@ function EventRow({ event }: { event: TraceEvent }) {
   const isLong = event.message.length > 140;
 
   return (
-    <li className="flex flex-col gap-0.5 py-1">
-      <div className="flex items-start gap-2">
+    <li className="flex min-w-0 flex-col gap-0.5 py-1">
+      <div className="flex min-w-0 items-start gap-2">
         <Icon className={cn("mt-0.5 size-3.5 shrink-0", KIND_COLOR[event.kind])} />
         <button
           type="button"
           onClick={() => isLong && setExpanded((e) => !e)}
           className={cn(
-            "text-left text-xs text-foreground/90",
+            "min-w-0 flex-1 text-left text-xs break-words text-foreground/90",
             isLong && "cursor-pointer hover:underline",
           )}
         >
@@ -76,7 +76,9 @@ function EventRow({ event }: { event: TraceEvent }) {
         </button>
       </div>
       {event.kind === "tool_result" && event.conclusion && (
-        <p className="pl-[22px] text-[11px] text-muted-foreground">{event.conclusion}</p>
+        <p className="min-w-0 pl-[22px] text-[11px] break-words text-muted-foreground">
+          {event.conclusion}
+        </p>
       )}
     </li>
   );
