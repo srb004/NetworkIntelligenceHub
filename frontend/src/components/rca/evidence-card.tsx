@@ -18,7 +18,7 @@ const VERDICT_VARIANT: Record<Verdict, "success" | "destructive" | "secondary"> 
 interface EvidenceCardProps {
   row: EvidenceRow;
   evidence?: Evidence;
-  /** This card's E1/E2/... number, matching the "Ruled out" tab's citation chips. */
+  /** This card's E1/E2/... number, matching the Appendix tab's citation chips. */
   ordinal?: number;
   /** Briefly highlighted after a citation chip scrolls here. */
   isHighlighted?: boolean;

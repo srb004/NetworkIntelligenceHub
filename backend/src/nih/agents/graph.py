@@ -5,13 +5,19 @@ Where this sits in the flow:
     nih.api (M6, streams `TraceEvent`s over SSE).
 
 What it does:
-    `build_graph()` wires the supervisor, seven specialists (dispatched in
-    parallel via `Send`), the hypothesis ranker, the deterministic action
-    arbiter, and the report writer into one `StateGraph`. `run_investigation`
-    runs it to completion; `stream_investigation` yields `TraceEvent`s live
-    via LangGraph's custom stream mode, unchanged for M6 to forward over SSE.
+    `build_graph()` wires the supervisor, the deterministic core evidence
+    pack, seven specialists (dispatched in parallel via `Send`), the
+    hypothesis ranker, the deterministic action arbiter, and the report
+    writer into one `StateGraph`. `run_investigation` runs it to completion;
+    `stream_investigation` yields `TraceEvent`s live via LangGraph's custom
+    stream mode, unchanged for M6 to forward over SSE.
 
 Key domain notes:
+    - `core_evidence_pack` always runs between `supervisor` and the
+      specialist fan-out (it no-ops immediately for a non-transport/
+      non-ring-scoped incident) so the ring-vs-ring control-group evidence
+      it gathers is already in `state.evidence` before any specialist's own
+      LLM tool-calling loop starts.
     - The fan-out edge (`_fan_out_to_specialists`) returns a `Send` per
       dispatched agent so they run in parallel, each with its own
       `current_agent`-tagged state copy; every specialist still edges into
@@ -39,6 +45,7 @@ from langgraph.types import Send
 from nih.agents.nodes.action_arbiter import action_arbiter
 from nih.agents.nodes.change_agent import change_agent
 from nih.agents.nodes.core_agent import core_agent
+from nih.agents.nodes.core_evidence_pack import core_evidence_pack
 from nih.agents.nodes.event_context_agent import event_context_agent
 from nih.agents.nodes.hypothesis_ranker import hypothesis_ranker
 from nih.agents.nodes.knowledge_agent import knowledge_agent
@@ -85,6 +92,7 @@ def build_graph() -> CompiledStateGraph[Any, Any, Any, Any]:
 
     graph = StateGraph(InvestigationState)
     graph.add_node("supervisor", supervisor)
+    graph.add_node("core_evidence_pack", core_evidence_pack)
     for name, fn in _SPECIALIST_NODES.items():
         graph.add_node(name, fn)
     graph.add_node("hypothesis_ranker", hypothesis_ranker)
@@ -92,8 +100,11 @@ def build_graph() -> CompiledStateGraph[Any, Any, Any, Any]:
     graph.add_node("report_writer", report_writer)
 
     graph.add_edge(START, "supervisor")
+    graph.add_edge("supervisor", "core_evidence_pack")
     graph.add_conditional_edges(
-        "supervisor", _fan_out_to_specialists, path_map=[*_SPECIALIST_NODES, "hypothesis_ranker"]
+        "core_evidence_pack",
+        _fan_out_to_specialists,
+        path_map=[*_SPECIALIST_NODES, "hypothesis_ranker"],
     )
     for name in _SPECIALIST_NODES:
         graph.add_edge(name, "hypothesis_ranker")

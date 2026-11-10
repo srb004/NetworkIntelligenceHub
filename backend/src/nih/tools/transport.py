@@ -269,6 +269,118 @@ def compare_rings(
     return ToolResult(evidence=evidence)
 
 
+def _most_similar_utilisation_ring(
+    ring_id: str,
+    as_of: datetime,
+    window: TimeWindow | None = None,
+    backend: DataBackend | None = None,
+) -> str | None:
+    """The peer ring whose peak utilisation in `window` is closest to `ring_id`'s own.
+
+    Used by `core_evidence_pack` to automatically pick `compare_rings`'
+    control-group ring B -- the "most-similar-utilisation peer ring" -- rather
+    than leaving ring selection to an LLM guess.
+
+    Args:
+        ring_id: Ring under investigation, e.g. "R3".
+        as_of: Replay clock; no data after this instant is read.
+        window: Time range to cover; defaults to the 4 hours before `as_of`.
+        backend: Data backend to query. Defaults to `get_backend()`.
+
+    Returns:
+        The closest-peak peer ring id, or `None` if `ring_id` has no data in
+        `window`, or no other ring does.
+    """
+    backend = backend or get_backend()
+    window = window or asof.default_window(as_of, DEFAULT_EVIDENCE_WINDOW_HOURS)
+    as_of_filter = asof.transport_pm_filter(as_of)
+    sql = f"""
+        SELECT ring_id, MAX(util_out_pct) AS peak_util_out_pct
+        FROM {backend.table("fact_transport_5m")}
+        WHERE ts_local BETWEEN :t0 AND :t1
+          AND {as_of_filter.where_sql}
+        GROUP BY ring_id
+    """
+    params = {"t0": window.start, "t1": window.end, **as_of_filter.params}
+    try:
+        df = backend.query(sql, params)
+    except DataUnavailableError:
+        return None
+    if df.empty or ring_id not in set(df["ring_id"]):
+        return None
+
+    target_peak = df.loc[df["ring_id"] == ring_id, "peak_util_out_pct"].iloc[0]
+    peers = df[df["ring_id"] != ring_id].copy()
+    if peers.empty:
+        return None
+    peers["diff"] = (peers["peak_util_out_pct"] - target_peak).abs()
+    return str(peers.sort_values("diff").iloc[0]["ring_id"])
+
+
+def _find_comparable_load_window(
+    node_ids: Sequence[str],
+    as_of: datetime,
+    before: datetime,
+    current_peak_util_pct: float,
+    util_band_pp: float = UTIL_BAND_PP_DEFAULT,
+    backend: DataBackend | None = None,
+) -> TimeWindow | None:
+    """The most recent day before `before` where `node_ids` carried comparable peak load.
+
+    Used to fix `utilisation_history`'s baseline selection: instead of
+    comparing against an arbitrary low-traffic day (which proves nothing
+    about whether this much load alone would cause loss), this looks back
+    before the affected nodes' most recent software change (pass that
+    change's `effective_from_local` as `before`) for the most recent day
+    whose own peak utilisation is within `util_band_pp` of the incident's
+    current peak -- a real "did this load happen before, with what loss"
+    baseline.
+
+    Args:
+        node_ids: CSR node ids.
+        as_of: Replay clock; no data after this instant is read.
+        before: Only days strictly before this instant are considered.
+        current_peak_util_pct: The incident's own peak utilisation, to match.
+        util_band_pp: Percentage-point band treated as "comparable load".
+        backend: Data backend to query. Defaults to `get_backend()`.
+
+    Returns:
+        The matched day's `TimeWindow` (00:00-23:59:59 local), most recent
+        match first, or `None` if no comparable-load day exists in history.
+    """
+    backend = backend or get_backend()
+    where_nodes, node_params = dialect.in_clause("node_id", node_ids, "node")
+    as_of_filter = asof.transport_pm_filter(as_of)
+    sql = f"""
+        SELECT CAST(ts_local AS DATE) AS day, MAX(util_out_pct) AS max_util_out_pct
+        FROM {backend.table("fact_transport_5m")}
+        WHERE {where_nodes}
+          AND ts_local < :before
+          AND {as_of_filter.where_sql}
+        GROUP BY CAST(ts_local AS DATE)
+        ORDER BY day DESC
+    """
+    params = {**node_params, "before": before, **as_of_filter.params}
+    try:
+        df = backend.query(sql, params)
+    except DataUnavailableError:
+        return None
+    if df.empty:
+        return None
+
+    band = df[
+        (df["max_util_out_pct"] >= current_peak_util_pct - util_band_pp)
+        & (df["max_util_out_pct"] <= current_peak_util_pct + util_band_pp)
+    ]
+    if band.empty:
+        return None
+
+    day = pd.Timestamp(band.iloc[0]["day"]).date()
+    start = datetime.combine(day, datetime.min.time())
+    end = datetime.combine(day, datetime.max.time())
+    return TimeWindow(start=start, end=end)
+
+
 class UtilisationHistoryArgs(BaseModel):
     """Input schema for `utilisation_history`."""
 

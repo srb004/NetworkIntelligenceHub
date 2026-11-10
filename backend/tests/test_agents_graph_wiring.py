@@ -19,6 +19,7 @@ def test_build_graph_has_exactly_the_expected_nodes() -> None:
     nodes = set(graph.get_graph().nodes) - {"__start__", "__end__"}
     expected = {
         "supervisor",
+        "core_evidence_pack",
         *SPECIALIST_AGENT_NAMES,
         "hypothesis_ranker",
         "action_arbiter",

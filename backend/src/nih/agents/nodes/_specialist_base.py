@@ -74,6 +74,13 @@ def _build_context_message(state: InvestigationState) -> str:
     a `site_id`) instead of calling a tool with the real ones. This message
     gives it the actual scoped incident (ring, sites, detected symptoms) so
     every tool call it makes can use real ids.
+
+    Also lists any evidence already gathered deterministically before this
+    specialist started (e.g. `core_evidence_pack`'s ring-vs-ring control
+    group and comparable-load baseline) -- without this, a specialist has
+    been observed re-deriving a *worse* version itself (e.g. guessing an
+    arbitrary, non-comparable-load historical window for `utilisation_history`
+    instead of reusing the one already computed correctly).
     """
     lines = [f"Question: {state.request.question}", f"Replay clock (as_of): {state.request.as_of}"]
     incident = state.request.incident
@@ -87,6 +94,17 @@ def _build_context_message(state: InvestigationState) -> str:
         )
     else:
         lines.append("No candidate incident was detected; investigate from the question alone.")
+    if state.evidence:
+        lines.append(
+            "Evidence already gathered deterministically before you started -- cite these "
+            "evidence_ids directly rather than re-calling the same tool with your own guess "
+            "at the same question (e.g. a comparable-load baseline is already computed here, "
+            "not an arbitrary historical window):"
+        )
+        for evidence_id, ev in state.evidence.items():
+            lines.append(
+                f"- [{ev.tool_name}] {ev.title}: {ev.summary} (evidence_id: {evidence_id})"
+            )
     return "\n".join(lines)
 
 

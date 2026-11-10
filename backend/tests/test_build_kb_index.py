@@ -10,17 +10,22 @@ Where this sits in the flow:
 from __future__ import annotations
 
 from build_kb_index import (
-    _DEFAULT_VAULT_DIR,
+    _DEFAULT_VAULT_DIRS,
     build_all_chunks,
     embed_chunks,
 )
 
 from nih.rag.chunker import chunk_search_text
 
+# These tests check `build_all_chunks` against the real, read-only 12-doc
+# vault specifically (not `knowledge_extra/`'s 8 docs too) --
+# `_DEFAULT_VAULT_DIRS[0]` is always the `qih_telecom_synthetic_v1/knowledge_vault` entry.
+_VAULT_DIR = [_DEFAULT_VAULT_DIRS[0]]
+
 
 def test_build_all_chunks_reads_the_real_vault() -> None:
     """Every one of the 12 real KV-*.md documents yields at least one chunk."""
-    chunks = build_all_chunks(_DEFAULT_VAULT_DIR)
+    chunks = build_all_chunks(_VAULT_DIR)
 
     doc_ids = {c.doc_id for c in chunks}
     assert doc_ids == {f"KV-{i:03d}" for i in range(1, 13)}
@@ -29,7 +34,7 @@ def test_build_all_chunks_reads_the_real_vault() -> None:
 
 
 def test_embed_chunks_with_no_embedder_returns_all_none_and_warns() -> None:
-    chunks = build_all_chunks(_DEFAULT_VAULT_DIR)[:3]
+    chunks = build_all_chunks(_VAULT_DIR)[:3]
 
     embeddings, warnings = embed_chunks(chunks, embedder=None, cache={})
 
@@ -47,7 +52,7 @@ class _FakeEmbedder:
 
 
 def test_embed_chunks_reuses_cache_and_only_embeds_new_chunks() -> None:
-    chunks = build_all_chunks(_DEFAULT_VAULT_DIR)[:3]
+    chunks = build_all_chunks(_VAULT_DIR)[:3]
     cached_hash = chunks[0].content_hash
     cache = {cached_hash: [9.9, 9.9]}
     embedder = _FakeEmbedder()
@@ -65,7 +70,7 @@ def test_embed_chunks_reuses_cache_and_only_embeds_new_chunks() -> None:
 
 
 def test_embed_chunks_tolerates_a_failing_batch() -> None:
-    chunks = build_all_chunks(_DEFAULT_VAULT_DIR)[:2]
+    chunks = build_all_chunks(_VAULT_DIR)[:2]
 
     class _BrokenEmbedder:
         def embed(self, texts: list[str]) -> list[list[float]]:

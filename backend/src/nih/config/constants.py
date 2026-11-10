@@ -252,6 +252,17 @@ AGENT_TOOL_BUDGET: dict[str, int] = {
 # --- M5-B: hypothesis_ranker self-consistency (task spec default: 3) ---
 RANKER_SELF_CONSISTENCY_K = 3
 
+# --- Manager-review pass: discriminators.py matching_known_issue ---
+# nih.rag.retriever's reciprocal-rank-fusion score has no fixed 0-1 scale: with
+# RRF_K=60 and up to two rankings (BM25 + embedding), a rank-1-in-both hit
+# scores ~2/61=0.033, and a hit ranked ~40th in a single ranking (this corpus's
+# rough size) still scores ~1/100=0.01. This floor only needs to exclude a
+# chunk the retriever itself ranked near the bottom of a single ranking --
+# not a sourced number, a documented judgment call tuned to RRF_K and this
+# corpus's size (flag for re-tuning if the corpus grows by an order of
+# magnitude).
+KB_DISCRIMINATOR_RELEVANCE_FLOOR = 0.01
+
 # --- M6: nih.tools.overview (Overview page KPI cards / site map status colour) ---
 # A site is "critical" on the map/KPI cards when it has an active critical
 # alarm, or its transport loss is well above the healthy floor -- 10x

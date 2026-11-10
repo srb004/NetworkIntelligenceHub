@@ -49,6 +49,7 @@ from langchain_core.tools import StructuredTool
 from pydantic import BaseModel, ConfigDict, create_model
 
 from nih.agents.state import TraceEvent
+from nih.agents.timeline import conclusion_from_evidence
 from nih.config.constants import AGENT_TOOL_BUDGET, MAX_TOOL_CALLS_PER_AGENT
 from nih.tools.query_library import run_query_template
 from nih.tools.registry import ToolSpec, get_tool, list_tools
@@ -245,7 +246,8 @@ def _make_handler(
                 )
             )
             raise
-        evidence_ids = [e.evidence_id for e in getattr(result, "evidence", [])]
+        result_evidence = getattr(result, "evidence", [])
+        evidence_ids = [e.evidence_id for e in result_evidence]
         emit(
             TraceEvent(
                 ts=datetime.now(),
@@ -253,6 +255,7 @@ def _make_handler(
                 kind="tool_result",
                 message=f"{spec.name} -> {len(evidence_ids)} evidence item(s)",
                 evidence_ids=evidence_ids,
+                conclusion=conclusion_from_evidence(result_evidence),
             )
         )
         cache[key] = result

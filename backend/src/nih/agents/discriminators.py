@@ -42,6 +42,7 @@ from nih.config.constants import (
     HARDWARE_ALARM_CAUSES,
     HIGH_PRB_INFORMATIONAL_THRESHOLD_PCT,
     HO_SR_HEALTHY_PCT,
+    KB_DISCRIMINATOR_RELEVANCE_FLOOR,
     ON_BATTERY_SPECIFIC_PROBLEMS,
     SESS_DROP_RATE_HEALTHY_PCT,
     SLEEPING_CELL_VOLUME_RATIO,
@@ -169,38 +170,54 @@ def _check_software_defect(evidence: dict[str, Evidence]) -> DiscriminatorResult
         shared_build_ids,
     )
 
+    # `preceding_software_change`: correlate structured software-state data
+    # (get_sw_state/get_sw_footprint's change_id, effective_from_local) against
+    # get_recent_changes' own change_id -- not a change_type keyword guess.
+    # change_type/summary are free text an operator can phrase any way; the
+    # `change_id` is the one field both tools report that is guaranteed to
+    # refer to the exact same real-world change.
     change_rows = _rows(_by_tool(evidence, "get_recent_changes"))
-    change_keywords = ("software", "upgrade", "firmware")
-    change_ids, change_count = _matching(
-        change_rows, lambda r: _contains_any(r.get("change_type"), change_keywords)
+    sw_change_ids = {row.get("change_id") for row, _ in sw_rows if row.get("change_id")}
+    matched_change_rows = [
+        (row, eid) for row, eid in change_rows if row.get("change_id") in sw_change_ids
+    ]
+    matched_change_ids, change_count = _matching(matched_change_rows, lambda r: True)
+    matched_sw_ids = (
+        [eid for row, eid in sw_rows if row.get("change_id") in sw_change_ids]
+        if change_count
+        else []
     )
+    c3_evidence_ids = list(dict.fromkeys(matched_change_ids + matched_sw_ids))
     c3 = _check(
         "preceding_software_change",
-        (change_count > 0) if change_rows else None,
+        (change_count > 0) if (sw_rows and change_rows) else None,
         _pick(
             bool(change_count),
-            "a software/upgrade-type change is on record for the affected nodes",
-            "no software/upgrade change found",
+            "a recorded change's change_id matches the affected nodes' current software build",
+            "no recorded change's change_id matches the current software build",
         ),
-        change_ids,
+        c3_evidence_ids,
     )
 
-    kb_rows = _rows(_by_tool(evidence, "search_knowledge") + _by_tool(evidence, "get_document"))
-    kb_keywords = ("queue", "buffer", "qos", "congestion")
-    kb_ids, kb_count = _matching(
-        kb_rows,
-        lambda r: (
-            _contains_any(r.get("snippet"), kb_keywords)
-            or _contains_any(r.get("section_path"), ("known issue", "known issues"))
-        ),
+    # `matching_known_issue`: use the knowledge tool's own relevance ranking
+    # (search_knowledge's fused BM25+embedding `score`) rather than a keyword
+    # guess at what a "known issue" passage says -- a direct `get_document`
+    # fetch (no score field) counts as a deliberate match on its own.
+    search_rows = _rows(_by_tool(evidence, "search_knowledge"))
+    doc_rows = _rows(_by_tool(evidence, "get_document"))
+    search_ids, search_count = _matching(
+        search_rows, lambda r: (r.get("score") or 0.0) >= KB_DISCRIMINATOR_RELEVANCE_FLOOR
     )
+    doc_ids = list(dict.fromkeys(eid for _, eid in doc_rows))
+    kb_ids = list(dict.fromkeys(search_ids + doc_ids))
+    kb_count = search_count + len(doc_rows)
     c4 = _check(
         "matching_known_issue",
-        (kb_count > 0) if kb_rows else None,
+        (kb_count > 0) if (search_rows or doc_rows) else None,
         _pick(
             bool(kb_count),
-            "a knowledge-vault passage mentions queuing/buffer/QoS behaviour",
-            "no matching passage found",
+            "a knowledge-vault passage scores above the relevance floor or was directly retrieved",
+            "no passage scores above the relevance floor",
         ),
         kb_ids,
     )
@@ -286,14 +303,18 @@ def _check_fiber_cut(evidence: dict[str, Evidence]) -> DiscriminatorResult:
     l3 = "Fiber cut / third-party damage"
     alarm_rows = _rows(_by_tool(evidence, "get_active_alarms"))
     los_keywords = ("loss of signal", "link down", "los")
-    los_ids, _ = _matching(
-        alarm_rows,
-        lambda r: (
-            r.get("probable_cause") == "lossOfSignal"
-            or _contains_any(r.get("specific_problem"), los_keywords)
-        ),
-    )
-    distinct_nodes = {r.get("ne_id") for r, eid in alarm_rows if eid in los_ids}
+
+    def _is_los(row: dict[str, Any]) -> bool:
+        return row.get("probable_cause") == "lossOfSignal" or _contains_any(
+            row.get("specific_problem"), los_keywords
+        )
+
+    # Count distinct nodes by re-applying the LOS predicate per row -- not by
+    # taking every row that merely shares an evidence_id with a matching row
+    # (get_active_alarms groups many alarm rows, LOS and non-LOS alike, under
+    # one evidence item, so the latter silently inflates the node count).
+    los_ids, _ = _matching(alarm_rows, _is_los)
+    distinct_nodes = {row.get("ne_id") for row, _ in alarm_rows if _is_los(row)}
     c1 = _check(
         "loss_of_signal_on_multiple_nodes",
         (len(distinct_nodes) >= 2) if alarm_rows else None,

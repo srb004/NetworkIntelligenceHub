@@ -28,6 +28,7 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import sys
 from datetime import datetime
 from pathlib import Path
 
@@ -112,6 +113,12 @@ def run_rca(question: str, as_of: datetime) -> InvestigationState:
 
 def main(argv: list[str] | None = None) -> None:
     """CLI entrypoint: `uv run python ../scripts/run_rca.py --question ... --as-of ...`."""
+    # The report's prose is LLM-written and may contain a typographic character
+    # (e.g. a non-breaking hyphen) the Windows console's default codepage can't
+    # encode -- replace rather than crash, so a console-encoding quirk never
+    # costs the run its data/runs/<name>.json save (which happens after this
+    # print).
+    sys.stdout.reconfigure(errors="replace")  # type: ignore[union-attr]
     args = _parse_args(argv)
     setup_logging(get_settings().log_level)
     as_of = datetime.strptime(args.as_of, _AS_OF_FORMAT)

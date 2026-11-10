@@ -166,6 +166,8 @@ export interface TraceEvent {
   kind: TraceEventKind;
   message: string;
   evidence_ids: string[];
+  /** Set only on a "tool_result" event: one deterministic "what this tool call showed" line. */
+  conclusion: string | null;
 }
 
 export interface Hypothesis {
@@ -194,6 +196,10 @@ export interface EvidenceRow {
   summary: string;
   verdict: Verdict | null;
   tool_name: string;
+  /** This report's stable [E#] display number -- assigned once, cited evidence first. */
+  ordinal: number;
+  /** "cited" = shown in the Evidence tab; "other" = Appendix's "Other Evidence" section only. */
+  importance: "cited" | "other";
 }
 
 export interface RecommendedAction {
@@ -203,6 +209,10 @@ export interface RecommendedAction {
   approval_required: string;
   risk_tier: number;
   blast_radius_limit: string;
+  /** The action catalog's verification text -- how success is checked. */
+  verification: string;
+  /** The action catalog's rollback/alternative text -- the one-line fallback. */
+  rollback: string;
 }
 
 export interface RejectedAction {
@@ -251,13 +261,65 @@ export interface DiscriminatorResult {
   verdict: DiscriminatorVerdict;
 }
 
+// --- Story-first summary (RCAReport.summary) ---
+
+export interface SummaryEvidenceBullet {
+  text: string;
+  evidence_ids: string[];
+}
+
+export interface RootCauseBlock {
+  headline: string;
+  confidence: number;
+  evidence_bullets: SummaryEvidenceBullet[];
+}
+
+export interface ResolveNowBlock {
+  action_id: string | null;
+  action_name: string | null;
+  approver: string | null;
+  expected_outcome: string;
+  verification: string;
+  alternative: string;
+}
+
+export interface FuturePreventionBlock {
+  bullets: string[];
+}
+
+export interface StructuredSummary {
+  root_cause: RootCauseBlock;
+  resolve_now: ResolveNowBlock;
+  future_prevention: FuturePreventionBlock;
+}
+
+// --- Appendix (RCAReport.appendix) ---
+
+export interface RunMetadata {
+  as_of: string;
+  incident_id: string | null;
+  ranker_agreement_ratio: number | null;
+  generated_at: string;
+}
+
+export interface ReportAppendix {
+  /** Same content as `RCAReport.red_herrings` -- reachable from both places, not a rename. */
+  ruled_out: Hypothesis[];
+  /** Non-winner hypotheses that were surfaced but not explicitly dismissed. */
+  inconclusive: Hypothesis[];
+  discriminator_scorecard: DiscriminatorResult[];
+  other_evidence_ids: string[];
+  run_metadata: RunMetadata;
+}
+
 export interface RCAReport {
   incident_id: string | null;
-  summary: string;
+  summary: StructuredSummary;
   root_cause: Hypothesis;
   propagation_timeline: TimelineEntry[];
   evidence_table: EvidenceRow[];
   red_herrings: Hypothesis[];
+  appendix: ReportAppendix;
   recommended_action: RecommendedAction | null;
   rejected_actions: RejectedAction[];
   customer_impact_summary: string;

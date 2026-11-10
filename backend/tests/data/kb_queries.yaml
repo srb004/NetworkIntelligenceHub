@@ -50,3 +50,21 @@
   as_of: "2026-10-30T19:15:00"
   expect_doc_id: "KV-012"
   within_top_k: 1
+
+- name: fiber_cut_response_top1
+  query: "loss of signal alarms on multiple nodes along one fiber span, dispatch response"
+  as_of: "2026-10-30T19:15:00"
+  expect_doc_id: "KV-101"
+  within_top_k: 1
+
+- name: core_amf_overload_top1
+  query: "registration success rate anomaly across many rings at once, AMF MME overload"
+  as_of: "2026-10-30T19:15:00"
+  expect_doc_id: "KV-105"
+  within_top_k: 1
+
+- name: major_event_readiness_top1
+  query: "pre-event backhaul headroom checklist before a major venue event"
+  as_of: "2026-10-30T19:15:00"
+  expect_doc_id: "KV-108"
+  within_top_k: 1

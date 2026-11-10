@@ -1,15 +1,18 @@
 """Build the knowledge-vault RAG index: chunk, embed, write parquet + Delta.
 
 Where this sits in the flow:
-    qih_telecom_synthetic_v1/knowledge_vault/*.md (read-only) ->
-    nih.rag.chunker -> [this script] -> data/kb/kb_chunks.parquet (gitignored)
-    and the Delta table dbx_migration_poc.nih_reference.kb_chunks ->
+    qih_telecom_synthetic_v1/knowledge_vault/*.md (read-only) +
+    knowledge_extra/*.md (project-owned, committed) -> nih.rag.chunker ->
+    [this script] -> data/kb/kb_chunks.parquet (gitignored) and the Delta
+    table dbx_migration_poc.nih_reference.kb_chunks ->
     nih.rag.retriever / nih.tools.knowledge.
 
 What it does:
-    Reads `_doc_index.csv` and every `KV-*.md` file (never writes there --
-    the reference pack is read-only, per CLAUDE.md hard rule 1), chunks each
-    document by heading/table-row (`nih.rag.chunker`), embeds any chunk whose
+    Reads each vault directory's `_doc_index.csv` and every `KV-*.md` file it
+    names (never writes into `qih_telecom_synthetic_v1/` -- that reference
+    pack is read-only, per CLAUDE.md hard rule 1; `knowledge_extra/` is new
+    project content and is committed normally), chunks each document by
+    heading/table-row (`nih.rag.chunker`), embeds any chunk whose
     content_hash isn't already embedded in the previous parquet (cheap
     rebuilds), and writes the result to a local parquet file and a Delta
     table. Run via `just build-kb`.
@@ -55,9 +58,11 @@ from nih.rag.chunker import Chunk, chunk_markdown_doc, chunk_search_text
 
 logger = logging.getLogger(__name__)
 
-_DEFAULT_VAULT_DIR = (
-    Path(__file__).resolve().parents[1] / "qih_telecom_synthetic_v1" / "knowledge_vault"
-)
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+_DEFAULT_VAULT_DIRS = [
+    _REPO_ROOT / "qih_telecom_synthetic_v1" / "knowledge_vault",
+    _REPO_ROOT / "knowledge_extra",
+]
 _CHUNK_COLUMNS = [
     "chunk_id",
     "doc_id",
@@ -77,29 +82,34 @@ def _read_doc_index(vault_dir: Path) -> list[dict[str, str]]:
         return list(csv.DictReader(handle))
 
 
-def build_all_chunks(vault_dir: Path) -> list[Chunk]:
-    """Chunk every document named in `_doc_index.csv`, read-only.
+def build_all_chunks(vault_dirs: list[Path]) -> list[Chunk]:
+    """Chunk every document named in each vault directory's `_doc_index.csv`.
 
     Args:
-        vault_dir: `qih_telecom_synthetic_v1/knowledge_vault/` (read-only).
+        vault_dirs: One or more vault directories, each with its own
+            `_doc_index.csv` -- e.g. the read-only
+            `qih_telecom_synthetic_v1/knowledge_vault/` and the
+            project-owned `knowledge_extra/`.
 
     Returns:
-        Every chunk across every document, in `_doc_index.csv`'s row order.
+        Every chunk across every document, `vault_dirs` in order, each
+        directory's own `_doc_index.csv` row order within it.
     """
     chunks: list[Chunk] = []
-    for row in _read_doc_index(vault_dir):
-        raw_markdown = (vault_dir / row["file_name"]).read_text(encoding="utf-8")
-        doc_date = datetime.strptime(row["doc_date"], "%Y-%m-%d").date()
-        chunks.extend(
-            chunk_markdown_doc(
-                doc_id=row["doc_id"],
-                title=row["title"],
-                doc_type=row["doc_type"],
-                owner=row["owner"],
-                doc_date=doc_date,
-                raw_markdown=raw_markdown,
+    for vault_dir in vault_dirs:
+        for row in _read_doc_index(vault_dir):
+            raw_markdown = (vault_dir / row["file_name"]).read_text(encoding="utf-8")
+            doc_date = datetime.strptime(row["doc_date"], "%Y-%m-%d").date()
+            chunks.extend(
+                chunk_markdown_doc(
+                    doc_id=row["doc_id"],
+                    title=row["title"],
+                    doc_type=row["doc_type"],
+                    owner=row["owner"],
+                    doc_date=doc_date,
+                    raw_markdown=raw_markdown,
+                )
             )
-        )
     return chunks
 
 
@@ -218,26 +228,27 @@ def write_delta_table(settings: Settings, parquet_path: Path) -> None:
 def build_kb_index(
     *,
     settings: Settings | None = None,
-    vault_dir: Path | None = None,
+    vault_dirs: list[Path] | None = None,
     skip_databricks_write: bool = False,
 ) -> dict[str, object]:
     """Build and write the knowledge-vault index end to end.
 
     Args:
         settings: Application settings. Defaults to `get_settings()`.
-        vault_dir: Knowledge vault directory. Defaults to the real read-only
-            reference pack.
+        vault_dirs: Vault directories to index. Defaults to
+            `_DEFAULT_VAULT_DIRS` (the read-only reference pack plus the
+            project-owned `knowledge_extra/`).
         skip_databricks_write: If true, write only the local parquet.
 
     Returns:
         A summary dict: doc/chunk counts, embedding mode, and any warnings.
     """
     settings = settings or get_settings()
-    vault_dir = vault_dir or _DEFAULT_VAULT_DIR
+    vault_dirs = vault_dirs or _DEFAULT_VAULT_DIRS
     out_path = Path(settings.kb_index_dir) / KB_CHUNKS_FILENAME
 
-    doc_rows = _read_doc_index(vault_dir)
-    chunks = build_all_chunks(vault_dir)
+    doc_rows = [row for vault_dir in vault_dirs for row in _read_doc_index(vault_dir)]
+    chunks = build_all_chunks(vault_dirs)
     cache = _load_embedding_cache(out_path)
 
     try:

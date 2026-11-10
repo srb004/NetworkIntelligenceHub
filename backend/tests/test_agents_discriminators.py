@@ -49,17 +49,25 @@ def test_software_defect_pass() -> None:
         _ev(
             "sw",
             "get_sw_state",
-            [{"node_id": "A", "sw_build": "X.1"}, {"node_id": "B", "sw_build": "X.1"}],
+            [
+                {"node_id": "A", "sw_build": "X.1", "change_id": "CHG-1"},
+                {"node_id": "B", "sw_build": "X.1", "change_id": "CHG-1"},
+            ],
         ),
-        _ev("ch", "get_recent_changes", [{"change_type": "software upgrade"}]),
-        _ev(
-            "kb", "search_knowledge", [{"snippet": "known queue/buffer issue", "section_path": "p"}]
-        ),
+        # change_type is deliberately NOT a "software/upgrade/firmware" keyword,
+        # and the snippet is deliberately irrelevant text -- this fixture only
+        # passes if preceding_software_change is change_id-driven and
+        # matching_known_issue is score-driven, not keyword-driven.
+        _ev("ch", "get_recent_changes", [{"change_type": "config", "change_id": "CHG-1"}]),
+        _ev("kb", "search_knowledge", [{"snippet": "unrelated text", "score": 0.02}]),
     )
 
     [result] = run_discriminators(evidence, ["Software defect - QoS/queuing"])
 
     assert result.verdict == "supports"
+    checks = {c.name: c for c in result.checks}
+    assert checks["preceding_software_change"].passed is True
+    assert checks["matching_known_issue"].passed is True
 
 
 def test_software_defect_fail() -> None:
@@ -68,15 +76,74 @@ def test_software_defect_fail() -> None:
         _ev(
             "sw",
             "get_sw_state",
-            [{"node_id": "A", "sw_build": "X.1"}, {"node_id": "B", "sw_build": "X.2"}],
+            [
+                {"node_id": "A", "sw_build": "X.1", "change_id": "CHG-1"},
+                {"node_id": "B", "sw_build": "X.2", "change_id": "CHG-1"},
+            ],
         ),
-        _ev("ch", "get_recent_changes", [{"change_type": "config"}]),
-        _ev("kb", "search_knowledge", [{"snippet": "unrelated", "section_path": "p"}]),
+        _ev("ch", "get_recent_changes", [{"change_type": "config", "change_id": "CHG-2"}]),
+        _ev("kb", "search_knowledge", [{"snippet": "unrelated", "score": 0.001}]),
     )
 
     [result] = run_discriminators(evidence, ["Software defect - QoS/queuing"])
 
     assert result.verdict == "contradicts"
+
+
+def test_preceding_software_change_matches_by_change_id_not_keyword() -> None:
+    """A non-software-sounding change_type still passes if its change_id matches."""
+    evidence = _evidence_dict(
+        _ev("sw", "get_sw_state", [{"node_id": "A", "sw_build": "X.1", "change_id": "CHG-9"}]),
+        _ev(
+            "ch",
+            "get_recent_changes",
+            [{"change_type": "maintenance window", "change_id": "CHG-9"}],
+        ),
+    )
+
+    [result] = run_discriminators(evidence, ["Software defect - QoS/queuing"])
+
+    check = next(c for c in result.checks if c.name == "preceding_software_change")
+    assert check.passed is True
+
+
+def test_preceding_software_change_fails_on_change_id_mismatch() -> None:
+    evidence = _evidence_dict(
+        _ev("sw", "get_sw_state", [{"node_id": "A", "sw_build": "X.1", "change_id": "CHG-9"}]),
+        _ev(
+            "ch",
+            "get_recent_changes",
+            [{"change_type": "software upgrade", "change_id": "CHG-OTHER"}],
+        ),
+    )
+
+    [result] = run_discriminators(evidence, ["Software defect - QoS/queuing"])
+
+    check = next(c for c in result.checks if c.name == "preceding_software_change")
+    assert check.passed is False
+
+
+def test_matching_known_issue_uses_relevance_score_not_keyword() -> None:
+    """A high-scoring but keyword-irrelevant snippet still passes."""
+    evidence = _evidence_dict(
+        _ev("kb", "search_knowledge", [{"snippet": "irrelevant prose", "score": 0.03}]),
+    )
+
+    [result] = run_discriminators(evidence, ["Software defect - QoS/queuing"])
+
+    check = next(c for c in result.checks if c.name == "matching_known_issue")
+    assert check.passed is True
+
+
+def test_matching_known_issue_fails_below_relevance_floor() -> None:
+    evidence = _evidence_dict(
+        _ev("kb", "search_knowledge", [{"snippet": "known queue/buffer issue", "score": 0.001}]),
+    )
+
+    [result] = run_discriminators(evidence, ["Software defect - QoS/queuing"])
+
+    check = next(c for c in result.checks if c.name == "matching_known_issue")
+    assert check.passed is False
 
 
 def test_degraded_optic_pass() -> None:
@@ -160,6 +227,28 @@ def test_fiber_cut_fail() -> None:
     [result] = run_discriminators(evidence, ["Fiber cut / third-party damage"])
 
     assert result.verdict == "contradicts"
+
+
+def test_fiber_cut_counts_only_los_rows_not_whole_evidence_item() -> None:
+    """Regression: one evidence item mixing LOS and non-LOS rows must not
+    inflate the distinct-node count with the non-LOS row's node."""
+    evidence = _evidence_dict(
+        _ev(
+            "a",
+            "get_active_alarms",
+            [
+                {"ne_id": "NODE-A", "probable_cause": "lossOfSignal", "specific_problem": "LOS"},
+                {"ne_id": "NODE-B", "probable_cause": "lossOfSignal", "specific_problem": "LOS"},
+                {"ne_id": "NODE-C", "probable_cause": "powerProblem", "specific_problem": "mains"},
+            ],
+        )
+    )
+
+    [result] = run_discriminators(evidence, ["Fiber cut / third-party damage"])
+
+    check = result.checks[0]
+    assert check.name == "loss_of_signal_on_multiple_nodes"
+    assert "2 distinct node(s)" in check.detail
 
 
 def test_unplanned_congestion_pass() -> None:

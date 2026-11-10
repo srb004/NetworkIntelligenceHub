@@ -2,29 +2,44 @@
 
 /**
  * Full RCA report, opened from ReportPanel's "Open full report" button:
- * Summary / Evidence / Actions / Timeline / Ruled out tabs in a 90vw sheet.
+ * Summary / Evidence / Actions / Timeline / Appendix tabs in a 90vw sheet.
  *
- * The "Ruled out" tab's dismissed-reason text embeds raw evidence_id
- * strings inline (LLM prose); this renders them as clickable `[En]` chips
- * (src/components/shared/citation-text.tsx) that jump to and briefly
- * highlight the matching card in the Evidence tab.
+ * Summary is story-first: 3 cards (root cause / resolve now / prevent next
+ * time) built from `report.summary`. Evidence shows only evidence cited by
+ * the top hypothesis (importance "cited") -- everything else, plus
+ * ruled-out/inconclusive hypotheses, the discriminator scorecard, and raw
+ * run metadata, lives in the collapsible Appendix tab.
+ *
+ * Any block's prose may embed raw evidence_id strings inline (LLM prose);
+ * `CitationText` (src/components/shared/citation-text.tsx) renders them as
+ * clickable `[En]` chips that jump to and briefly highlight the matching
+ * card in the Evidence tab (or the Appendix's "Other evidence" section, for
+ * an id that isn't cited by the top hypothesis).
  */
 
 import { useMemo, useState } from "react";
 
 import { AgentTimeline } from "@/components/rca/agent-timeline";
+import { CollapsibleSection } from "@/components/rca/collapsible-section";
 import { DiscriminatorScorecard } from "@/components/rca/discriminator-scorecard";
 import { EvidenceCard } from "@/components/rca/evidence-card";
 import { ActionCard } from "@/components/rca/action-card";
 import { CitationText } from "@/components/shared/citation-text";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
 import { buildEvidenceOrdinals } from "@/lib/evidence-ordinals";
-import { buildKeyFindings } from "@/lib/key-findings";
-import type { Evidence, RCAReport, TraceEvent } from "@/lib/types";
+import type { Evidence, Hypothesis, RCAReport, TraceEvent } from "@/lib/types";
 
 // How long a jumped-to Evidence card stays highlighted after a citation click.
 const CITATION_HIGHLIGHT_MS = 1800;
+
+function confidenceVariant(confidence: number): "success" | "warning" | "destructive" {
+  if (confidence >= 0.75) return "success";
+  if (confidence >= 0.5) return "warning";
+  return "destructive";
+}
 
 interface ReportModalProps {
   open: boolean;
@@ -34,11 +49,22 @@ interface ReportModalProps {
   trace: TraceEvent[];
 }
 
+type AppendixSection = "ruledOut" | "inconclusive" | "scorecard" | "otherEvidence" | "runMetadata";
+
 export function ReportModal({ open, onOpenChange, report, evidence, trace }: ReportModalProps) {
-  const keyFindings = buildKeyFindings(report);
   const ordinals = useMemo(() => buildEvidenceOrdinals(report), [report]);
   const [activeTab, setActiveTab] = useState("summary");
   const [highlightedId, setHighlightedId] = useState<string | null>(null);
+  const [openSections, setOpenSections] = useState<Record<AppendixSection, boolean>>({
+    ruledOut: true,
+    inconclusive: false,
+    scorecard: false,
+    otherEvidence: false,
+    runMetadata: false,
+  });
+
+  const toggleSection = (section: AppendixSection) =>
+    setOpenSections((prev) => ({ ...prev, [section]: !prev[section] }));
 
   const handleCitationClick = (evidenceId: string) => {
     setActiveTab("evidence");
@@ -51,6 +77,27 @@ export function ReportModal({ open, onOpenChange, report, evidence, trace }: Rep
       setTimeout(() => setHighlightedId(null), CITATION_HIGHLIGHT_MS);
     });
   };
+
+  const cited = report.evidence_table.filter((row) => row.importance === "cited");
+  const other = report.evidence_table.filter((row) => row.importance === "other");
+  const { root_cause: rootCauseBlock, resolve_now: resolveNow, future_prevention: prevention } =
+    report.summary;
+
+  const hypothesisCard = (h: Hypothesis, i: number) => (
+    <div
+      key={`${h.hypothesis_id}-${i}`}
+      className="rounded-lg border border-border bg-muted/30 p-3 text-sm"
+    >
+      <p className="font-semibold">{h.l3_failure_mode}</p>
+      <p className="text-muted-foreground">
+        <CitationText
+          text={h.dismissed_reason ?? h.narrative}
+          ordinals={ordinals}
+          onCitationClick={handleCitationClick}
+        />
+      </p>
+    </div>
+  );
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -65,31 +112,113 @@ export function ReportModal({ open, onOpenChange, report, evidence, trace }: Rep
               <TabsTab value="evidence">Evidence</TabsTab>
               <TabsTab value="actions">Actions</TabsTab>
               <TabsTab value="timeline">Timeline</TabsTab>
-              <TabsTab value="ruled-out">Ruled out</TabsTab>
+              <TabsTab value="appendix">Appendix</TabsTab>
             </TabsList>
 
-            <TabsPanel value="summary" className="mx-auto flex max-w-[75ch] flex-col gap-4 pt-4 text-[15px] leading-[1.6]">
-              <div>
-                <p className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-                  Key findings
-                </p>
-                <ul className="mt-2 flex flex-col gap-1.5">
-                  {keyFindings.map((finding, i) => (
-                    <li key={i} className="flex gap-2">
-                      <span className="mt-1 size-1.5 shrink-0 rounded-full bg-primary" />
-                      <span>{finding}</span>
-                    </li>
-                  ))}
-                </ul>
+            <TabsPanel value="summary" className="pt-4 text-[15px] leading-[1.6]">
+              <div className="grid grid-cols-1 gap-4 lg:grid-cols-3">
+                <Card>
+                  <CardHeader className="flex-row items-center justify-between space-y-0">
+                    <CardTitle className="text-sm text-foreground">Most likely root cause</CardTitle>
+                    <Badge variant={confidenceVariant(rootCauseBlock.confidence)}>
+                      {Math.round(rootCauseBlock.confidence * 100)}% confidence
+                    </Badge>
+                  </CardHeader>
+                  <CardContent className="flex flex-col gap-2 text-sm">
+                    <p>
+                      <CitationText
+                        text={rootCauseBlock.headline}
+                        ordinals={ordinals}
+                        onCitationClick={handleCitationClick}
+                      />
+                    </p>
+                    <ul className="flex flex-col gap-1.5">
+                      {rootCauseBlock.evidence_bullets.map((bullet, i) => (
+                        <li key={i} className="flex gap-2">
+                          <span className="mt-1 size-1.5 shrink-0 rounded-full bg-primary" />
+                          <span>
+                            <CitationText
+                              text={bullet.text}
+                              ordinals={ordinals}
+                              onCitationClick={handleCitationClick}
+                            />
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </CardContent>
+                </Card>
+
+                <Card>
+                  <CardHeader className="flex-row items-center justify-between space-y-0">
+                    <CardTitle className="text-sm text-foreground">Resolve now</CardTitle>
+                    {resolveNow.approver && <Badge variant="outline">{resolveNow.approver}</Badge>}
+                  </CardHeader>
+                  <CardContent className="flex flex-col gap-2 text-sm">
+                    {resolveNow.action_name ? (
+                      <>
+                        <p className="font-medium">
+                          {resolveNow.action_name} ({resolveNow.action_id})
+                        </p>
+                        <p>
+                          <CitationText
+                            text={resolveNow.expected_outcome}
+                            ordinals={ordinals}
+                            onCitationClick={handleCitationClick}
+                          />
+                        </p>
+                        {resolveNow.verification && (
+                          <p className="text-xs text-muted-foreground">
+                            Verified by: {resolveNow.verification}
+                          </p>
+                        )}
+                        {resolveNow.alternative && (
+                          <p className="text-xs text-muted-foreground">
+                            Alternative: {resolveNow.alternative}
+                          </p>
+                        )}
+                      </>
+                    ) : (
+                      <p>
+                        <CitationText
+                          text={resolveNow.expected_outcome || "No eligible action identified; monitor only."}
+                          ordinals={ordinals}
+                          onCitationClick={handleCitationClick}
+                        />
+                      </p>
+                    )}
+                  </CardContent>
+                </Card>
+
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-sm text-foreground">Prevent next time</CardTitle>
+                  </CardHeader>
+                  <CardContent>
+                    <ul className="flex flex-col gap-1.5 text-sm">
+                      {prevention.bullets.map((bullet, i) => (
+                        <li key={i} className="flex gap-2">
+                          <span className="mt-1 size-1.5 shrink-0 rounded-full bg-primary" />
+                          <span>
+                            <CitationText
+                              text={bullet}
+                              ordinals={ordinals}
+                              onCitationClick={handleCitationClick}
+                            />
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </CardContent>
+                </Card>
               </div>
-              <DiscriminatorScorecard results={report.discriminator_scorecard} />
             </TabsPanel>
 
             <TabsPanel value="evidence" className="pt-4">
               <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                {report.evidence_table.map((row) => (
+                {cited.map((row, idx) => (
                   <EvidenceCard
-                    key={row.evidence_id}
+                    key={`${row.evidence_id}-${idx}`}
                     row={row}
                     evidence={evidence[row.evidence_id]}
                     ordinal={ordinals.get(row.evidence_id) ?? 0}
@@ -107,23 +236,77 @@ export function ReportModal({ open, onOpenChange, report, evidence, trace }: Rep
               <AgentTimeline trace={trace} isRunning={false} />
             </TabsPanel>
 
-            <TabsPanel value="ruled-out" className="mx-auto flex max-w-[75ch] flex-col gap-2 pt-4 text-[15px] leading-[1.6]">
-              {report.red_herrings.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No red herrings were dismissed on this run.</p>
-              ) : (
-                report.red_herrings.map((h) => (
-                  <div key={h.hypothesis_id} className="rounded-lg border border-border bg-muted/30 p-3 text-sm">
-                    <p className="font-semibold">{h.l3_failure_mode}</p>
-                    <p className="text-muted-foreground">
-                      <CitationText
-                        text={h.dismissed_reason ?? h.narrative}
-                        ordinals={ordinals}
-                        onCitationClick={handleCitationClick}
+            <TabsPanel value="appendix" className="mx-auto flex max-w-[75ch] flex-col gap-3 pt-4 text-[15px] leading-[1.6]">
+              <CollapsibleSection
+                title="Ruled-out alternatives"
+                open={openSections.ruledOut}
+                onToggle={() => toggleSection("ruledOut")}
+              >
+                {report.red_herrings.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No red herrings were dismissed on this run.</p>
+                ) : (
+                  report.red_herrings.map(hypothesisCard)
+                )}
+              </CollapsibleSection>
+
+              <CollapsibleSection
+                title="Inconclusive hypotheses"
+                open={openSections.inconclusive}
+                onToggle={() => toggleSection("inconclusive")}
+              >
+                {report.appendix.inconclusive.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No inconclusive hypotheses on this run.</p>
+                ) : (
+                  report.appendix.inconclusive.map(hypothesisCard)
+                )}
+              </CollapsibleSection>
+
+              <CollapsibleSection
+                title="Discriminator scorecard"
+                open={openSections.scorecard}
+                onToggle={() => toggleSection("scorecard")}
+              >
+                <DiscriminatorScorecard results={report.appendix.discriminator_scorecard} />
+              </CollapsibleSection>
+
+              <CollapsibleSection
+                title="Other evidence"
+                open={openSections.otherEvidence}
+                onToggle={() => toggleSection("otherEvidence")}
+              >
+                {other.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No other evidence was gathered this run.</p>
+                ) : (
+                  <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+                    {other.map((row, idx) => (
+                      <EvidenceCard
+                        key={`${row.evidence_id}-${idx}`}
+                        row={row}
+                        evidence={evidence[row.evidence_id]}
+                        ordinal={ordinals.get(row.evidence_id) ?? 0}
+                        isHighlighted={highlightedId === row.evidence_id}
                       />
-                    </p>
+                    ))}
                   </div>
-                ))
-              )}
+                )}
+              </CollapsibleSection>
+
+              <CollapsibleSection
+                title="Run metadata"
+                open={openSections.runMetadata}
+                onToggle={() => toggleSection("runMetadata")}
+              >
+                <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                  <dt className="font-medium text-foreground">as_of</dt>
+                  <dd>{report.appendix.run_metadata.as_of}</dd>
+                  <dt className="font-medium text-foreground">incident_id</dt>
+                  <dd>{report.appendix.run_metadata.incident_id ?? "(none)"}</dd>
+                  <dt className="font-medium text-foreground">ranker_agreement_ratio</dt>
+                  <dd>{report.appendix.run_metadata.ranker_agreement_ratio ?? "(n/a)"}</dd>
+                  <dt className="font-medium text-foreground">generated_at</dt>
+                  <dd>{report.appendix.run_metadata.generated_at}</dd>
+                </dl>
+              </CollapsibleSection>
             </TabsPanel>
           </Tabs>
         </div>

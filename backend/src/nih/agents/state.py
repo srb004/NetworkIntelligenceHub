@@ -130,6 +130,15 @@ class TraceEvent(BaseModel):
     ]
     message: str
     evidence_ids: list[str] = Field(default_factory=list)
+    conclusion: str | None = Field(
+        default=None,
+        description=(
+            "Set only on a `tool_result` event: a deterministic one-line "
+            "'what this tool call showed', built from the resulting "
+            "Evidence.summary -- no extra LLM call. Powers the live trace's "
+            "and the report's Timeline tab's 'Agent -> tool -> conclusion' line."
+        ),
+    )
 
 
 class AgentError(BaseModel):
@@ -166,6 +175,20 @@ class EvidenceRow(BaseModel):
     summary: str
     verdict: Verdict | None
     tool_name: str
+    ordinal: int = Field(
+        default=0,
+        description=(
+            "This report's stable [E#]/[#] display number -- assigned once over "
+            "the whole evidence table (cited rows first), never renumbered per tab."
+        ),
+    )
+    importance: Literal["cited", "other"] = Field(
+        default="other",
+        description=(
+            "'cited' = cited by the top hypothesis or an action check (shown in the "
+            "Evidence tab); 'other' = everything else (appendix only)."
+        ),
+    )
 
 
 class RecommendedAction(BaseModel):
@@ -177,6 +200,13 @@ class RecommendedAction(BaseModel):
     approval_required: str
     risk_tier: int
     blast_radius_limit: str
+    verification: str = Field(
+        default="", description="The action catalog's verification text -- how success is checked."
+    )
+    rollback: str = Field(
+        default="",
+        description="The action catalog's rollback/alternative text -- the one-line fallback.",
+    )
 
 
 class RejectedAction(BaseModel):
@@ -187,15 +217,82 @@ class RejectedAction(BaseModel):
     reason: str
 
 
+class SummaryEvidenceBullet(BaseModel):
+    """One short, numbered-evidence bullet inside the root-cause summary block."""
+
+    text: str
+    evidence_ids: list[str] = Field(default_factory=list)
+
+
+class RootCauseBlock(BaseModel):
+    """Summary block 1: "Most likely root cause" -- one sentence, confidence, 3 bullets."""
+
+    headline: str
+    confidence: float = Field(ge=0.0, le=1.0)
+    evidence_bullets: list[SummaryEvidenceBullet] = Field(default_factory=list)
+
+
+class ResolveNowBlock(BaseModel):
+    """Summary block 2: "How to resolve it now" -- the recommended action, plainly stated."""
+
+    action_id: str | None = None
+    action_name: str | None = None
+    approver: str | None = None
+    expected_outcome: str = ""
+    verification: str = ""
+    alternative: str = ""
+
+
+class FuturePreventionBlock(BaseModel):
+    """Summary block 3: "How to handle it in the future" -- 3-4 general prevention bullets."""
+
+    bullets: list[str] = Field(default_factory=list)
+
+
+class StructuredSummary(BaseModel):
+    """The report's story-first summary: exactly the 3 blocks managers asked for."""
+
+    root_cause: RootCauseBlock
+    resolve_now: ResolveNowBlock
+    future_prevention: FuturePreventionBlock
+
+
+class RunMetadata(BaseModel):
+    """Raw run metadata, shown only in the report's Appendix (never the summary)."""
+
+    as_of: datetime
+    incident_id: str | None
+    ranker_agreement_ratio: float | None
+    generated_at: datetime
+
+
+class ReportAppendix(BaseModel):
+    """Everything inconclusive, rejected, or merely supporting -- never shown outside the Appendix.
+
+    `ruled_out` mirrors `RCAReport.red_herrings` (kept as a top-level field too,
+    unchanged, since `tests/eval/run_eval.py` and
+    `backend/tests/test_hero_rca_integration.py` already read
+    `report.red_herrings` directly -- this is the same list, reachable from
+    both places, not a rename).
+    """
+
+    ruled_out: list[Hypothesis] = Field(default_factory=list)
+    inconclusive: list[Hypothesis] = Field(default_factory=list)
+    discriminator_scorecard: list[DiscriminatorResult] = Field(default_factory=list)
+    other_evidence_ids: list[str] = Field(default_factory=list)
+    run_metadata: RunMetadata
+
+
 class RCAReport(BaseModel):
     """The final deliverable: a cited, structured root-cause-analysis report."""
 
     incident_id: str | None
-    summary: str
+    summary: StructuredSummary
     root_cause: Hypothesis
     propagation_timeline: list[TimelineEntry] = Field(default_factory=list)
     evidence_table: list[EvidenceRow] = Field(default_factory=list)
     red_herrings: list[Hypothesis] = Field(default_factory=list)
+    appendix: ReportAppendix
     recommended_action: RecommendedAction | None = None
     rejected_actions: list[RejectedAction] = Field(default_factory=list)
     customer_impact_summary: str

@@ -1,10 +1,11 @@
 "use client";
 
 /**
- * Condensed RCA report: root cause + confidence, 3-5 key findings, and an
- * "Open full report" button that opens ReportModal (Summary/Evidence/Actions/
- * Timeline/Ruled out tabs) for the full read. Keeps the default view scannable
- * without a wall of evidence/actions text; the modal is where the detail lives.
+ * Condensed RCA report: root cause + confidence, the story-first summary's
+ * headline and evidence bullets, and an "Open full report" button that opens
+ * ReportModal (Summary/Evidence/Actions/Timeline/Appendix tabs) for the full
+ * read. Keeps the default view scannable without a wall of evidence/actions
+ * text; the modal is where the detail (and every citation chip) lives.
  */
 
 import { Download, Maximize2 } from "lucide-react";
@@ -14,7 +15,6 @@ import { ReportModal } from "@/components/rca/report-modal";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { buildKeyFindings } from "@/lib/key-findings";
 import type { Evidence, RCAReport, TraceEvent } from "@/lib/types";
 
 function confidenceVariant(confidence: number): "success" | "warning" | "destructive" {
@@ -41,7 +41,10 @@ interface ReportPanelProps {
 
 export function ReportPanel({ report, evidence, trace }: ReportPanelProps) {
   const [modalOpen, setModalOpen] = useState(false);
-  const keyFindings = buildKeyFindings(report);
+  const previewLines = [
+    report.summary.root_cause.headline,
+    ...report.summary.root_cause.evidence_bullets.map((bullet) => bullet.text),
+  ];
 
   return (
     <div className="mx-auto flex max-w-[75ch] flex-col gap-4 text-[15px] leading-[1.6]">
@@ -71,10 +74,10 @@ export function ReportPanel({ report, evidence, trace }: ReportPanelProps) {
         </CardHeader>
         <CardContent className="flex flex-col gap-3 text-sm">
           <ul className="flex flex-col gap-1.5 text-sm">
-            {keyFindings.map((finding, i) => (
+            {previewLines.map((line, i) => (
               <li key={i} className="flex gap-2">
                 <span className="mt-1 size-1.5 shrink-0 rounded-full bg-primary" />
-                <span>{finding}</span>
+                <span>{line}</span>
               </li>
             ))}
           </ul>
