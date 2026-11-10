@@ -42,7 +42,7 @@ class DemoMoment(BaseModel):
 DEMO_MOMENTS: tuple[DemoMoment, ...] = (
     DemoMoment(
         key="pre-upgrade-baseline",
-        label="17 Oct 21:00 — Busy concert, no fault",
+        label="17 Oct 21:00 — Baseline: venue event, network healthy",
         as_of=datetime(2026, 10, 17, 21, 0),
         description=(
             "Expected event-load evening at the same venue, before the CSR-OS 7.5.0 "
@@ -51,7 +51,7 @@ DEMO_MOMENTS: tuple[DemoMoment, ...] = (
     ),
     DemoMoment(
         key="early-signal",
-        label="28 Oct 21:30 — Early warning",
+        label="28 Oct 21:30 — Early warning: precursor on Riverside East",
         as_of=datetime(2026, 10, 28, 21, 30),
         description=(
             "A weak, pre-incident signal on the 7.5.0-upgraded routers, well before "
@@ -60,13 +60,13 @@ DEMO_MOMENTS: tuple[DemoMoment, ...] = (
     ),
     DemoMoment(
         key="concert-onset",
-        label="30 Oct 18:30 — Concert starts, degradation begins",
+        label="30 Oct 18:30 — Event start: degradation begins",
         as_of=datetime(2026, 10, 30, 18, 30),
         description="KPI cards turn amber as drop rate and transport loss start rising.",
     ),
     DemoMoment(
         key="concert-night",
-        label="30 Oct 19:15 — Concert night, Riverside",
+        label="30 Oct 19:15 — Incident under investigation: Riverside East",
         as_of=datetime(2026, 10, 30, 19, 15),
         description=(
             "The full Riverside cluster degradation: root cause, evidence, dismissed "
@@ -75,7 +75,7 @@ DEMO_MOMENTS: tuple[DemoMoment, ...] = (
     ),
     DemoMoment(
         key="steering-decision",
-        label="30 Oct 21:15 — Steering decision",
+        label="30 Oct 21:15 — Remediation decision: traffic steering",
         as_of=datetime(2026, 10, 30, 21, 15),
         description=(
             "The action arbiter rejects the 'obvious' traffic-steering fix -- the "

@@ -4,9 +4,9 @@
  * stem in the Root Cause AI "play a saved run" dropdown.
  */
 export const DEMO_RUN_LABELS: Record<string, string> = {
-  "concert-night": "Concert Night — Riverside Degrading",
-  "steering-decision": "Steering Decision — Traffic Steering Rejected",
-  "early-warning": "Early Warning — Care Reports, 28 Oct",
+  "concert-night": "Incident analysis — Riverside East, 30 Oct 19:15",
+  "steering-decision": "Remediation decision — traffic steering, 30 Oct 21:15",
+  "early-warning": "Early warning — Riverside East, 28 Oct 21:30",
 };
 
 export function friendlyRunName(stem: string): string {
