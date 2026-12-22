@@ -29,6 +29,7 @@ Key domain notes:
 from __future__ import annotations
 
 import logging
+import threading
 import time
 from collections.abc import Mapping
 from pathlib import Path
@@ -45,6 +46,9 @@ from nih.data.errors import DataUnavailableError
 from nih.data.tables import TABLE_MAP
 
 logger = logging.getLogger(__name__)
+
+# Serialises access to DuckDB connections across threads (see DuckDBBackend.query).
+_QUERY_LOCK = threading.RLock()
 
 
 class DuckDBBackend:
@@ -132,9 +136,14 @@ class DuckDBBackend:
 
         start = time.monotonic()
         try:
-            frame = normalize_timezone_columns(
-                self._con.execute(statement, dict(params or {})).fetchdf()
-            )
+            # One DuckDB connection serves every thread (parallel LangGraph specialists,
+            # the SSE worker, the Overview warm-up). DuckDB refuses concurrent calls on a
+            # single connection ("Resource In Use Error: connection is busy"), which made
+            # agent tool calls fail intermittently (seen 10 Nov). Queries take
+            # milliseconds, so serialising them costs nothing noticeable.
+            with _QUERY_LOCK:
+                raw = self._con.execute(statement, dict(params or {})).fetchdf()
+            frame = normalize_timezone_columns(raw)
         except duckdb.Error as exc:
             raise DataUnavailableError(f"DuckDB query failed: {exc}") from exc
 
